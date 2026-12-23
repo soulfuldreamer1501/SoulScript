@@ -239,6 +239,29 @@ router.post('/me/avatar', requireAuth, async (req, res, next) => {
   }
 });
 
+// Remove profile photo
+router.delete('/me/avatar', requireAuth, async (req, res, next) => {
+  try {
+    const oldUrl = req.user.avatar_url || '';
+
+    if (isSupabaseEnabled() && oldUrl.includes('/storage/v1/object/public/avatars/')) {
+      const filePath = oldUrl.split('/storage/v1/object/public/avatars/')[1]?.split('?')[0];
+      if (filePath) {
+        const supabase = getSupabase();
+        await supabase.storage.from('avatars').remove([decodeURIComponent(filePath)]).catch(() => {});
+      }
+    }
+
+    req.user.avatar_url = '';
+    req.user.updated_at = new Date().toISOString();
+    saveDb();
+
+    return res.json({ user: privateUser(req.user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Update own profile
 router.put('/me', requireAuth, (req, res) => {
   const parsed = updateProfileSchema.safeParse(req.body);
