@@ -43,11 +43,14 @@ jobs:
         working-directory: client
         run: npx cap sync android
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Build pure Android APK (Gradle)
         working-directory: client/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload SoulScript.apk artifact
         uses: actions/upload-artifact@v4
