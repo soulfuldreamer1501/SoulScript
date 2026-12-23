@@ -12,6 +12,7 @@ import {
   X,
   PenLine,
   ChevronDown,
+  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -83,9 +84,14 @@ export default function Navbar() {
             Categories
           </NavLink>
           {isAuthenticated && (
-            <NavLink to="/bookmarks" className={navLinkClass}>
-              Bookmarks
-            </NavLink>
+            <>
+              <NavLink to="/dashboard" className={navLinkClass}>
+                Dashboard
+              </NavLink>
+              <NavLink to="/bookmarks" className={navLinkClass}>
+                Bookmarks
+              </NavLink>
+            </>
           )}
         </nav>
 
@@ -140,6 +146,14 @@ export default function Navbar() {
                     <p className="text-sm font-semibold text-ink truncate">{user.displayName}</p>
                     <p className="text-xs text-muted truncate">@{user.username}</p>
                   </div>
+                  <Link
+                    to="/dashboard"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-ink hover:bg-elevated transition-colors"
+                  >
+                    <LayoutDashboard className="h-4 w-4 text-muted" />
+                    Dashboard
+                  </Link>
                   <Link
                     to={`/profile/${user.username}`}
                     onClick={() => setMenuOpen(false)}
@@ -224,6 +238,7 @@ export default function Navbar() {
               { to: '/write', label: 'Write a Story' },
               ...(isAuthenticated
                 ? [
+                    { to: '/dashboard', label: 'Dashboard' },
                     { to: '/bookmarks', label: 'Bookmarks' },
                     { to: `/profile/${user.username}`, label: 'My Profile' },
                   ]

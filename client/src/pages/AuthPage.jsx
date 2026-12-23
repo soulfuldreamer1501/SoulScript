@@ -32,7 +32,7 @@ export default function AuthPage() {
     try {
       const user = await login({ identifier: identifier.trim(), password });
       showToast(`Welcome back, ${user.displayName}!`, 'success');
-      navigate(searchParams.get('next') || `/profile/${user.username}`, { replace: true });
+      navigate(searchParams.get('next') || '/dashboard', { replace: true });
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -51,7 +51,7 @@ export default function AuthPage() {
         password,
       });
       showToast(`Welcome to SoulScript, @${user.username}!`, 'success');
-      navigate(searchParams.get('next') || `/profile/${user.username}`, { replace: true });
+      navigate(searchParams.get('next') || '/dashboard', { replace: true });
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -78,7 +78,7 @@ export default function AuthPage() {
       }
       const res = await googleLogin();
       showToast(`Signed in as ${res.user.displayName}.`, 'success');
-      navigate(`/profile/${res.user.username}`, { replace: true });
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       showToast(err.message, 'error');
       setSubmitting(false);

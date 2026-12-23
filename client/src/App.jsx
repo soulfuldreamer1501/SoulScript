@@ -14,6 +14,7 @@ import StoryReadPage from './pages/StoryReadPage';
 import StoryEditorPage from './pages/StoryEditorPage';
 import ProfilePage from './pages/ProfilePage';
 import BookmarksPage from './pages/BookmarksPage';
+import DashboardPage from './pages/DashboardPage';
 import AuthPage from './pages/AuthPage';
 import NotFoundPage from './pages/NotFoundPage';
 
@@ -26,7 +27,7 @@ function OAuthRedirectWatcher() {
     if (!oauthRedirectUser) return;
     showToast(`Welcome, ${oauthRedirectUser.displayName}!`, 'success');
     clearOauthRedirect();
-    navigate(`/profile/${oauthRedirectUser.username}`, { replace: true });
+    navigate('/dashboard', { replace: true });
   }, [oauthRedirectUser, clearOauthRedirect, navigate, showToast]);
 
   return null;
@@ -59,6 +60,14 @@ export default function App() {
                   <Route path="/story/:slug" element={<StoryReadPage />} />
                   <Route path="/profile/:username" element={<ProfilePage />} />
                   <Route path="/auth" element={<AuthPage />} />
+                  <Route
+                    path="/dashboard"
+                    element={
+                      <AuthGuard>
+                        <DashboardPage />
+                      </AuthGuard>
+                    }
+                  />
                   <Route
                     path="/write"
                     element={
