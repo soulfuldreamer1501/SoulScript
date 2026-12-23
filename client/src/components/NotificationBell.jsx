@@ -96,7 +96,7 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="animate-fade-up absolute right-0 mt-2 w-[min(92vw,360px)] rounded-2xl border border-line bg-surface shadow-lift overflow-hidden z-50">
+        <div className="animate-fade-up fixed left-3 right-3 top-[72px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[360px] rounded-2xl border border-line bg-surface shadow-lift overflow-hidden z-[110]">
           <div className="flex items-center justify-between px-4 py-3 border-b border-line">
             <h3 className="font-display text-lg font-semibold text-ink">Notifications</h3>
             {items.length > 0 && (
@@ -111,7 +111,7 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-[400px] overflow-y-auto divide-y divide-line/60">
+          <div className="max-h-[70vh] sm:max-h-[400px] overflow-y-auto divide-y divide-line/60">
             {loading && items.length === 0 ? (
               <div className="py-10 text-center text-sm text-muted">Loading…</div>
             ) : items.length === 0 ? (
