@@ -1,0 +1,57 @@
+name: Build Pure Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Build React production bundle
+        working-directory: client
+        env:
+          VITE_API_URL: ${{ secrets.VITE_API_URL || 'https://soulscript-9fxj.onrender.com/api' }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        working-directory: client
+        run: npx cap sync android
+
+      - name: Build pure Android APK (Gradle)
+        working-directory: client/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload SoulScript.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoulScript-Android-APK
+          path: client/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

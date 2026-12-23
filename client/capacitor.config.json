@@ -1,0 +1,13 @@
+{
+  "appId": "app.soulscript.stories",
+  "appName": "SoulScript",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#FAF8F5",
+    "allowMixedContent": false
+  }
+}

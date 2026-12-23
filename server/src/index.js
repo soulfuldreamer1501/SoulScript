@@ -18,7 +18,13 @@ const allowedOrigins = env.clientUrl
   .split(',')
   .map((u) => u.trim().replace(/\/+$/, ''))
   .filter(Boolean)
-  .concat(['http://localhost:5173', 'http://127.0.0.1:5173']);
+  .concat([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+  ]);
 
 app.use(
   cors({
