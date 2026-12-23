@@ -1,10 +1,12 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import MobileBottomNav from './components/MobileBottomNav';
 import AuthGuard from './components/AuthGuard';
 import SplashScreen from './components/SplashScreen';
 import HomePage from './pages/HomePage';
@@ -43,6 +45,8 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(!isReturningFromOAuth);
   const handleSplashFinish = useCallback(() => setShowSplash(false), []);
 
+  const isNativeApp = Capacitor.isNativePlatform();
+
   return (
     <ThemeProvider>
       <ToastProvider>
@@ -52,7 +56,7 @@ export default function App() {
             <OAuthRedirectWatcher />
             <div className="flex min-h-screen flex-col bg-paper text-ink">
               <Navbar />
-              <main className="flex-1">
+              <main className={`flex-1 ${isNativeApp ? 'pb-24' : ''}`}>
                 <Routes>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/explore" element={<ExplorePage />} />
@@ -87,7 +91,8 @@ export default function App() {
                   <Route path="*" element={<NotFoundPage />} />
                 </Routes>
               </main>
-              <Footer />
+              {!isNativeApp && <Footer />}
+              <MobileBottomNav />
             </div>
           </BrowserRouter>
         </AuthProvider>
