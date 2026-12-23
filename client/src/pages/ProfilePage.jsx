@@ -14,6 +14,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
+import AvatarUploader from '../components/AvatarUploader';
 import StoryCard from '../components/StoryCard';
 import FollowListModal from '../components/FollowListModal';
 import { PageLoader } from '../components/LoadingSkeleton';
@@ -337,6 +338,26 @@ export default function ProfilePage() {
               >
                 <X className="h-4 w-4" />
               </button>
+            </div>
+
+            <div className="flex items-center gap-4 pb-2 border-b border-line">
+              <AvatarUploader
+                user={{ ...profile, avatarUrl }}
+                size="lg"
+                showLabel
+                onUploaded={(url) => {
+                  setAvatarUrl(url);
+                  setData((prev) =>
+                    prev ? { ...prev, profile: { ...prev.profile, avatarUrl: url } } : prev
+                  );
+                }}
+              />
+              <div>
+                <p className="text-sm font-semibold text-ink">Profile Photo</p>
+                <p className="text-xs text-muted mt-0.5">
+                  Any size JPG, PNG, or WebP · Auto-compressed under 2 MB
+                </p>
+              </div>
             </div>
 
             <div>

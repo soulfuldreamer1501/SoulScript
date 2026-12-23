@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { enrichStory, enrichWriter, getDb, saveDb } from '../db/store.js';
+import { getSupabase, isSupabaseEnabled } from '../db/supabaseClient.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { isValidAvatarUrl, privateUser, sanitizeText } from '../utils/helpers.js';
 
@@ -169,6 +170,73 @@ router.get('/me/bookmarks', requireAuth, (req, res) => {
     .map((s) => enrichStory(s, req.user.id));
 
   res.json({ stories: bookmarks });
+});
+
+const avatarUploadSchema = z.object({
+  dataUrl: z.string().min(30, 'Invalid image data.'),
+});
+
+const ALLOWED_IMAGE_TYPES = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/jpg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+]);
+
+// Upload profile photo to Supabase Storage ("avatars" public bucket)
+router.post('/me/avatar', requireAuth, async (req, res, next) => {
+  try {
+    const parsed = avatarUploadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Please choose a valid image file.' });
+    }
+
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+      parsed.data.dataUrl
+    );
+    if (!match) {
+      return res.status(400).json({ error: 'Only JPG, PNG, or WebP images are allowed.' });
+    }
+
+    const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+    const ext = ALLOWED_IMAGE_TYPES.get(match[1]) || 'jpg';
+    const buffer = Buffer.from(match[2], 'base64');
+
+    const MAX_BYTES = 2 * 1024 * 1024; // 2 MB after client-side compression
+    if (buffer.length > MAX_BYTES) {
+      return res.status(400).json({ error: 'Compressed image is still larger than 2 MB. Please try another photo.' });
+    }
+
+    let publicUrl = parsed.data.dataUrl;
+
+    if (isSupabaseEnabled()) {
+      const supabase = getSupabase();
+      const filePath = `${req.user.id}/avatar-${Date.now()}.${ext}`;
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, buffer, {
+          contentType: mimeType,
+          upsert: true,
+        });
+
+      if (uploadError) {
+        return res.status(500).json({
+          error: `Upload failed: ${uploadError.message}. Make sure the public "avatars" bucket exists in Supabase Storage.`,
+        });
+      }
+
+      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      publicUrl = urlData?.publicUrl || '';
+    }
+
+    req.user.avatar_url = publicUrl;
+    req.user.updated_at = new Date().toISOString();
+    saveDb();
+
+    return res.json({ user: privateUser(req.user), avatarUrl: publicUrl });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Update own profile

@@ -15,7 +15,7 @@ import {
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import Avatar from '../components/Avatar';
+import AvatarUploader from '../components/AvatarUploader';
 import FollowListModal from '../components/FollowListModal';
 import { PageLoader } from '../components/LoadingSkeleton';
 import { formatDate } from '../lib/utils';
@@ -107,7 +107,7 @@ export default function DashboardPage() {
       {/* Personal Welcome Hero */}
       <section className="rounded-3xl border border-line bg-surface p-6 sm:p-10 shadow-card flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
         <div className="flex items-start sm:items-center gap-5">
-          <Avatar user={user} size="xl" />
+          <AvatarUploader user={user} size="xl" showLabel />
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent mb-2">
               <Sparkles className="h-3 w-3" />

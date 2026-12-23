@@ -92,5 +92,6 @@ export const api = {
   following: (username) => request(`/users/${encodeURIComponent(username)}/following`),
   profile: (username) => request(`/users/${encodeURIComponent(username)}`),
   updateProfile: (body) => request('/users/me', { method: 'PUT', body: JSON.stringify(body) }),
+  uploadAvatar: (dataUrl) => request('/users/me/avatar', { method: 'POST', body: JSON.stringify({ dataUrl }) }),
   toggleFollow: (username) => request(`/users/${encodeURIComponent(username)}/follow`, { method: 'POST' }),
 };
