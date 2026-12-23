@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import StoryCard from '../components/StoryCard';
+import Avatar from '../components/Avatar';
 import { StoryCardSkeleton } from '../components/LoadingSkeleton';
 
 const SORTS = [
@@ -28,6 +29,7 @@ export default function ExplorePage() {
   const [inputQ, setInputQ] = useState(initialQ);
   const [categories, setCategories] = useState([]);
   const [stories, setStories] = useState([]);
+  const [matchingWriters, setMatchingWriters] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
@@ -42,14 +44,18 @@ export default function ExplorePage() {
   const fetchStories = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api.stories({
-        q: initialQ,
-        category: initialCat !== 'all' ? initialCat : '',
-        tag: initialTag,
-        sort: initialSort,
-      });
+      const [data, writersData] = await Promise.all([
+        api.stories({
+          q: initialQ,
+          category: initialCat !== 'all' ? initialCat : '',
+          tag: initialTag,
+          sort: initialSort,
+        }),
+        initialQ.trim() ? api.writers(initialQ.trim()) : Promise.resolve({ writers: [] }),
+      ]);
       setStories(data.stories || []);
       setTotal(data.total || 0);
+      setMatchingWriters(writersData.writers || []);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -108,6 +114,26 @@ export default function ExplorePage() {
         prev.map((s) => (s.id === story.id ? { ...s, isBookmarked: res.bookmarked } : s))
       );
       showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleFollowWriter = async (writer) => {
+    if (!isAuthenticated) {
+      showToast('Sign in to follow writers.', 'info');
+      navigate('/auth');
+      return;
+    }
+    try {
+      const res = await api.toggleFollow(writer.username);
+      setMatchingWriters((prev) =>
+        prev.map((w) =>
+          w.id === writer.id
+            ? { ...w, isFollowing: res.following, followersCount: res.followersCount }
+            : w
+        )
+      );
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -200,6 +226,52 @@ export default function ExplorePage() {
           </div>
         </div>
       </div>
+
+      {/* Matching Writers (shown when searching by username or name) */}
+      {initialQ.trim() && matchingWriters.length > 0 && (
+        <section className="mb-10">
+          <h2 className="font-display text-2xl font-semibold text-ink mb-4">
+            Writers matching “{initialQ}”
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {matchingWriters.map((writer) => (
+              <div
+                key={writer.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card hover:border-accent/60 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => navigate(`/profile/${writer.username}`)}
+                  className="flex items-center gap-3 min-w-0 text-left flex-1 group"
+                >
+                  <Avatar user={writer} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ink truncate group-hover:text-accent">
+                      {writer.displayName}
+                    </p>
+                    <p className="text-xs text-accent truncate">@{writer.username}</p>
+                    <p className="text-[11px] text-muted mt-0.5">
+                      {writer.storiesCount} {writer.storiesCount === 1 ? 'story' : 'stories'} ·{' '}
+                      {writer.followersCount} followers
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleFollowWriter(writer)}
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    writer.isFollowing
+                      ? 'border border-line bg-elevated text-ink'
+                      : 'bg-ink text-paper hover:bg-accent hover:text-white'
+                  }`}
+                >
+                  {writer.isFollowing ? 'Following' : 'Follow'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Results Header */}
       <div className="flex items-center justify-between mb-6">

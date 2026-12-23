@@ -85,7 +85,7 @@ export const api = {
   deleteComment: (id) => request(`/comments/${id}`, { method: 'DELETE' }),
 
   // Users
-  writers: () => request('/users/writers'),
+  writers: (q = '') => request(`/users/writers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   myBookmarks: () => request('/users/me/bookmarks'),
   myNotifications: () => request('/users/me/notifications'),
   followers: (username) => request(`/users/${encodeURIComponent(username)}/followers`),

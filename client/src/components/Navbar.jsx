@@ -19,6 +19,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from './Avatar';
 import NotificationBell from './NotificationBell';
+import { api } from '../lib/api';
 
 export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -28,17 +29,47 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState({ writers: [], stories: [] });
   const dropdownRef = useRef(null);
+  const searchRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setMenuOpen(false);
       }
+      if (searchRef.current && !searchRef.current.contains(e.target)) {
+        setSearchOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Debounced live recommendations for usernames & stories
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 1) {
+      setSuggestions({ writers: [], stories: [] });
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const [writersRes, storiesRes] = await Promise.all([
+          api.writers(q),
+          api.stories({ q, limit: 3 }),
+        ]);
+        setSuggestions({
+          writers: (writersRes.writers || []).slice(0, 4),
+          stories: (storiesRes.stories || []).slice(0, 3),
+        });
+      } catch {
+        // Ignore transient search errors
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -96,17 +127,89 @@ export default function Navbar() {
           )}
         </nav>
 
-        {/* Search Input (Desktop) */}
-        <form onSubmit={handleSearch} className="hidden md:flex flex-1 max-w-xs relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search stories, writers, tags..."
-            className="w-full rounded-full border border-line bg-surface pl-10 pr-4 py-2 text-sm text-ink placeholder:text-muted/80 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all"
-          />
-        </form>
+        {/* Search Input (Desktop) with live username & story suggestions */}
+        <div ref={searchRef} className="hidden md:block flex-1 max-w-xs relative">
+          <form onSubmit={handleSearch} className="relative">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Search stories, @username, tags..."
+              className="w-full rounded-full border border-line bg-surface pl-10 pr-4 py-2 text-sm text-ink placeholder:text-muted/80 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all"
+            />
+          </form>
+
+          {searchOpen && searchQuery.trim().length > 0 && (
+            <div className="animate-fade-up absolute left-0 right-0 mt-2 rounded-2xl border border-line bg-surface shadow-lift overflow-hidden z-50">
+              {suggestions.writers.length === 0 && suggestions.stories.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    navigate(`/explore?q=${encodeURIComponent(searchQuery.trim())}`);
+                  }}
+                  className="w-full px-4 py-3 text-left text-xs text-muted hover:bg-elevated"
+                >
+                  Search all stories for “{searchQuery.trim()}”
+                </button>
+              ) : (
+                <div className="divide-y divide-line/60">
+                  {suggestions.writers.length > 0 && (
+                    <div className="p-2">
+                      <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        Writers
+                      </p>
+                      {suggestions.writers.map((w) => (
+                        <Link
+                          key={w.id}
+                          to={`/profile/${w.username}`}
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setSearchQuery('');
+                          }}
+                          className="flex items-center gap-2.5 rounded-xl px-2 py-2 hover:bg-elevated transition-colors"
+                        >
+                          <Avatar user={w} size="sm" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-ink truncate">{w.displayName}</p>
+                            <p className="text-[11px] text-accent truncate">@{w.username}</p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  {suggestions.stories.length > 0 && (
+                    <div className="p-2">
+                      <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        Stories
+                      </p>
+                      {suggestions.stories.map((s) => (
+                        <Link
+                          key={s.id}
+                          to={`/story/${s.slug}`}
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setSearchQuery('');
+                          }}
+                          className="block rounded-xl px-2.5 py-2 hover:bg-elevated transition-colors"
+                        >
+                          <p className="text-xs font-semibold text-ink truncate">{s.title}</p>
+                          <p className="text-[11px] text-muted truncate">by @{s.author?.username}</p>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">

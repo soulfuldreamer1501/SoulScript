@@ -21,13 +21,34 @@ const updateProfileSchema = z.object({
   bookmarksPublic: z.boolean().optional(),
 });
 
-// List popular writers
+// List popular writers (or search writers by username, display name, or bio via ?q=)
 router.get('/writers', optionalAuth, (req, res) => {
   const db = getDb();
   const viewerId = req.user?.id || null;
-  const writers = db.users
+  const rawQ = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  let users = db.users;
+
+  if (rawQ) {
+    users = users.filter((u) => {
+      const hay = `${u.username} ${u.display_name} ${u.bio || ''}`.toLowerCase();
+      return hay.includes(rawQ);
+    });
+  }
+
+  const writers = users
     .map((u) => enrichWriter(u, viewerId))
-    .sort((a, b) => b.followersCount * 3 + b.totalLikes - (a.followersCount * 3 + a.totalLikes));
+    .sort((a, b) => {
+      if (rawQ) {
+        const aExact = a.username.toLowerCase() === rawQ ? 1 : 0;
+        const bExact = b.username.toLowerCase() === rawQ ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+        const aStarts = a.username.toLowerCase().startsWith(rawQ) || a.displayName.toLowerCase().startsWith(rawQ) ? 1 : 0;
+        const bStarts = b.username.toLowerCase().startsWith(rawQ) || b.displayName.toLowerCase().startsWith(rawQ) ? 1 : 0;
+        if (aStarts !== bStarts) return bStarts - aStarts;
+      }
+      return b.followersCount * 3 + b.totalLikes - (a.followersCount * 3 + a.totalLikes);
+    });
+
   res.json({ writers });
 });
 
