@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import {
   Feather,
   Moon,
@@ -33,6 +34,7 @@ export default function Navbar() {
   const [suggestions, setSuggestions] = useState({ writers: [], stories: [] });
   const dropdownRef = useRef(null);
   const searchRef = useRef(null);
+  const isNativeApp = Capacitor.isNativePlatform();
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -224,13 +226,15 @@ export default function Navbar() {
 
           {isAuthenticated && <NotificationBell />}
 
-          <Link
-            to="/write"
-            className="hidden sm:inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover transition-colors shadow-sm"
-          >
-            <PenLine className="h-4 w-4" />
-            <span>Write</span>
-          </Link>
+          {!isNativeApp && (
+            <Link
+              to="/write"
+              className="hidden sm:inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover transition-colors shadow-sm"
+            >
+              <PenLine className="h-4 w-4" />
+              <span>Write</span>
+            </Link>
+          )}
 
           {isAuthenticated ? (
             <div className="relative" ref={dropdownRef}>
@@ -312,14 +316,16 @@ export default function Navbar() {
             </div>
           )}
 
-          {/* Mobile Menu Toggle */}
-          <button
-            onClick={() => setMobileOpen((prev) => !prev)}
-            className="flex lg:hidden h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-ink"
-            aria-label="Toggle menu"
-          >
-            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          </button>
+          {/* Mobile Menu Toggle (web only — native app uses bottom tab bar) */}
+          {!isNativeApp && (
+            <button
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className="flex lg:hidden h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-ink"
+              aria-label="Toggle menu"
+            >
+              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          )}
         </div>
       </div>
 
