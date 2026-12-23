@@ -1,13 +1,16 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Feather } from 'lucide-react';
+import { Feather, Download } from 'lucide-react';
+
+const APK_DOWNLOAD_URL =
+  import.meta.env.VITE_APK_URL || '/downloads/SoulScript.apk';
 
 export default function Footer() {
   return (
     <footer className="mt-20 border-t border-line bg-surface/60">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-4">
-          <div className="md:col-span-2 space-y-3">
+          <div className="md:col-span-2 space-y-4">
             <Link to="/" className="inline-flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white">
                 <Feather className="h-4 w-4" />
@@ -18,6 +21,16 @@ export default function Footer() {
               A quiet, thoughtful corner of the internet for writers, poets, dreamers, and curious
               readers to share stories that stay with you.
             </p>
+            <div>
+              <a
+                href={APK_DOWNLOAD_URL}
+                download="SoulScript.apk"
+                className="inline-flex items-center gap-2 rounded-full border border-line bg-paper px-4 py-2 text-xs font-semibold text-ink hover:border-accent hover:text-accent transition-colors shadow-sm"
+              >
+                <Download className="h-3.5 w-3.5 text-accent" />
+                <span>Download Android App (.apk)</span>
+              </a>
+            </div>
           </div>
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
