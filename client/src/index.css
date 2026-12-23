@@ -1,0 +1,147 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-paper: #faf8f5;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f3efe9;
+  --text-ink: #1a1817;
+  --text-muted: #68615b;
+  --border-line: #e8e1d8;
+  --accent: #c25e3a;
+  --accent-hover: #a84d2c;
+  --accent-soft: #f7e9e3;
+  --forest: #2f5249;
+}
+
+.dark {
+  --bg-paper: #121110;
+  --bg-surface: #1b1917;
+  --bg-elevated: #24211e;
+  --text-ink: #f2ede6;
+  --text-muted: #a39b93;
+  --border-line: #2d2925;
+  --accent: #e07a54;
+  --accent-hover: #eb8d6b;
+  --accent-soft: #31211b;
+  --forest: #6da697;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  background-color: var(--bg-paper);
+  color: var(--text-ink);
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+.font-display {
+  font-family: 'Newsreader', Georgia, serif;
+}
+
+.font-reading {
+  font-family: 'Source Serif 4', Georgia, serif;
+}
+
+.story-prose p {
+  margin-bottom: 1.5em;
+  line-height: 1.88;
+  font-size: 1.125rem;
+}
+
+.story-prose p:last-child {
+  margin-bottom: 0;
+}
+
+@media (min-width: 768px) {
+  .story-prose p {
+    font-size: 1.2rem;
+  }
+}
+
+/* Soft fade-in transition */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Custom slim scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(104, 97, 91, 0.25);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(104, 97, 91, 0.42);
+}
+
+/* Editorial tone gradients for story cards */
+.tone-rose { background: linear-gradient(135deg, #f9e6ec 0%, #eed0da 100%); }
+.tone-plum { background: linear-gradient(135deg, #ede5ec 0%, #d8c8d6 100%); }
+.tone-indigo { background: linear-gradient(135deg, #e5eaf1 0%, #ccd7e5 100%); }
+.tone-crimson { background: linear-gradient(135deg, #f7e4e4 0%, #e9c9c9 100%); }
+.tone-teal { background: linear-gradient(135deg, #e1f0f2 0%, #c6e0e4 100%); }
+.tone-violet { background: linear-gradient(135deg, #eae6f4 0%, #d6cee8 100%); }
+.tone-ochre { background: linear-gradient(135deg, #f7ecdf 0%, #ead5be 100%); }
+.tone-gold { background: linear-gradient(135deg, #f9f2dc 0%, #eee0b4 100%); }
+.tone-sage { background: linear-gradient(135deg, #e5efe8 0%, #cddfd3 100%); }
+.tone-amber { background: linear-gradient(135deg, #f8ebe4 0%, #eed4c6 100%); }
+.tone-lavender { background: linear-gradient(135deg, #eeeaf2 0%, #dcd4e4 100%); }
+.tone-forest { background: linear-gradient(135deg, #e3ece9 0%, #c9dbd5 100%); }
+.tone-stone { background: linear-gradient(135deg, #ece9e4 0%, #dbd5cd 100%); }
+
+.dark .tone-rose { background: linear-gradient(135deg, #361f27 0%, #2a181e 100%); }
+.dark .tone-plum { background: linear-gradient(135deg, #2d202b 0%, #211820 100%); }
+.dark .tone-indigo { background: linear-gradient(135deg, #1d2633 0%, #161d28 100%); }
+.dark .tone-crimson { background: linear-gradient(135deg, #351d1e 0%, #271516 100%); }
+.dark .tone-teal { background: linear-gradient(135deg, #192b2f 0%, #132124 100%); }
+.dark .tone-violet { background: linear-gradient(135deg, #262135 0%, #1d1929 100%); }
+.dark .tone-ochre { background: linear-gradient(135deg, #332619 0%, #261c12 100%); }
+.dark .tone-gold { background: linear-gradient(135deg, #322a16 0%, #261f10 100%); }
+.dark .tone-sage { background: linear-gradient(135deg, #1d2b22 0%, #16211a 100%); }
+.dark .tone-amber { background: linear-gradient(135deg, #33221b 0%, #261914 100%); }
+.dark .tone-lavender { background: linear-gradient(135deg, #27222d 0%, #1e1a23 100%); }
+.dark .tone-forest { background: linear-gradient(135deg, #1b2824 0%, #141f1c 100%); }
+.dark .tone-stone { background: linear-gradient(135deg, #262421 0%, #1d1b19 100%); }
+
+/* ============================================
+   SoulScript Luxury Pen-Writing Splash Screen
+   ============================================ */
+.splash-vignette {
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 48%,
+    transparent 24%,
+    rgba(26, 24, 23, 0.045) 100%
+  );
+}
+
+.dark .splash-vignette {
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 48%,
+    rgba(224, 122, 84, 0.045) 0%,
+    rgba(0, 0, 0, 0.44) 100%
+  );
+}

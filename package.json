@@ -1,0 +1,13 @@
+{
+  "name": "soulscript",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SoulScript — A modern storytelling social platform to write, publish, read, share, and interact with stories.",
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server run start",
+    "install:all": "npm --prefix server install && npm --prefix client install"
+  }
+}

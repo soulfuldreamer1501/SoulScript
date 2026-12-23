@@ -1,0 +1,66 @@
+import React, { useState, useCallback } from 'react';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider } from './context/ToastContext';
+import { AuthProvider } from './context/AuthContext';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
+import AuthGuard from './components/AuthGuard';
+import SplashScreen from './components/SplashScreen';
+import HomePage from './pages/HomePage';
+import ExplorePage from './pages/ExplorePage';
+import CategoriesPage from './pages/CategoriesPage';
+import StoryReadPage from './pages/StoryReadPage';
+import StoryEditorPage from './pages/StoryEditorPage';
+import ProfilePage from './pages/ProfilePage';
+import BookmarksPage from './pages/BookmarksPage';
+import AuthPage from './pages/AuthPage';
+import NotFoundPage from './pages/NotFoundPage';
+
+export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashFinish = useCallback(() => setShowSplash(false), []);
+
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <AuthProvider>
+          {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
+          <BrowserRouter>
+            <div className="flex min-h-screen flex-col bg-paper text-ink">
+              <Navbar />
+              <main className="flex-1">
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/explore" element={<ExplorePage />} />
+                  <Route path="/categories" element={<CategoriesPage />} />
+                  <Route path="/story/:slug" element={<StoryReadPage />} />
+                  <Route path="/profile/:username" element={<ProfilePage />} />
+                  <Route path="/auth" element={<AuthPage />} />
+                  <Route
+                    path="/write"
+                    element={
+                      <AuthGuard>
+                        <StoryEditorPage />
+                      </AuthGuard>
+                    }
+                  />
+                  <Route
+                    path="/bookmarks"
+                    element={
+                      <AuthGuard>
+                        <BookmarksPage />
+                      </AuthGuard>
+                    }
+                  />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+              </main>
+              <Footer />
+            </div>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
+  );
+}
