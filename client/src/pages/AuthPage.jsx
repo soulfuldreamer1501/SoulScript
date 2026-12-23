@@ -48,7 +48,8 @@ export default function AuthPage() {
         await supabase.auth.signOut();
         window.history.replaceState({}, document.title, window.location.pathname);
         showToast(`Welcome, ${res.user.displayName}!`, 'success');
-        navigate(nextUrl, { replace: true });
+        const target = searchParams.get('next') || `/profile/${res.user.username}`;
+        navigate(target, { replace: true });
       } catch (err) {
         if (active) showToast(err.message || 'Google sign-in failed.', 'error');
       } finally {
@@ -60,7 +61,7 @@ export default function AuthPage() {
     return () => {
       active = false;
     };
-  }, [googleLogin, navigate, nextUrl, showToast]);
+  }, [googleLogin, navigate, searchParams, showToast]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -68,7 +69,7 @@ export default function AuthPage() {
     try {
       const user = await login({ identifier: identifier.trim(), password });
       showToast(`Welcome back, ${user.displayName}!`, 'success');
-      navigate(nextUrl, { replace: true });
+      navigate(searchParams.get('next') || `/profile/${user.username}`, { replace: true });
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -87,7 +88,7 @@ export default function AuthPage() {
         password,
       });
       showToast(`Welcome to SoulScript, @${user.username}!`, 'success');
-      navigate(nextUrl, { replace: true });
+      navigate(searchParams.get('next') || `/profile/${user.username}`, { replace: true });
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
