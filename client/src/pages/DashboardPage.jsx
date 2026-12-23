@@ -16,6 +16,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
+import FollowListModal from '../components/FollowListModal';
 import { PageLoader } from '../components/LoadingSkeleton';
 import { formatDate } from '../lib/utils';
 
@@ -34,6 +35,7 @@ export default function DashboardPage() {
   const [username, setUsername] = useState(user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [followModal, setFollowModal] = useState(null); // null | 'followers' | 'following'
 
   const loadDashboard = useCallback(async () => {
     if (!user?.username) return;
@@ -94,10 +96,10 @@ export default function DashboardPage() {
   if (loading) return <PageLoader />;
 
   const statCards = [
-    { label: 'Published', value: published.length, icon: BookOpen },
-    { label: 'Drafts', value: drafts.length, icon: FileText },
-    { label: 'Total Likes', value: stats.totalLikes, icon: Heart },
-    { label: 'Followers', value: stats.followersCount, icon: Users },
+    { label: 'Published', value: published.length, icon: BookOpen, onClick: null },
+    { label: 'Drafts', value: drafts.length, icon: FileText, onClick: null },
+    { label: 'Followers', value: stats.followersCount, icon: Users, onClick: () => setFollowModal('followers') },
+    { label: 'Following', value: stats.followingCount, icon: Heart, onClick: () => setFollowModal('following') },
   ];
 
   return (
@@ -141,10 +143,15 @@ export default function DashboardPage() {
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((card) => {
           const Icon = card.icon;
+          const Comp = card.onClick ? 'button' : 'div';
           return (
-            <div
+            <Comp
               key={card.label}
-              className="rounded-2xl border border-line bg-surface p-5 shadow-card flex items-center justify-between"
+              type={card.onClick ? 'button' : undefined}
+              onClick={card.onClick || undefined}
+              className={`rounded-2xl border border-line bg-surface p-5 shadow-card flex items-center justify-between text-left ${
+                card.onClick ? 'hover:border-accent hover:-translate-y-0.5 transition-all cursor-pointer' : ''
+              }`}
             >
               <div>
                 <p className="text-xs font-medium uppercase tracking-wider text-muted">
@@ -153,11 +160,14 @@ export default function DashboardPage() {
                 <p className="mt-1 font-display text-3xl font-semibold text-ink">
                   {card.value}
                 </p>
+                {card.onClick && (
+                  <p className="text-[11px] font-medium text-accent mt-0.5">View list →</p>
+                )}
               </div>
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent">
                 <Icon className="h-5 w-5" />
               </div>
-            </div>
+            </Comp>
           );
         })}
       </section>
@@ -365,6 +375,14 @@ export default function DashboardPage() {
           </div>
         </section>
       </div>
+
+      <FollowListModal
+        isOpen={Boolean(followModal)}
+        onClose={() => setFollowModal(null)}
+        username={user?.username}
+        mode={followModal || 'followers'}
+        onCountsChanged={loadDashboard}
+      />
     </div>
   );
 }

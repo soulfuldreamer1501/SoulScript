@@ -87,6 +87,9 @@ export const api = {
   // Users
   writers: () => request('/users/writers'),
   myBookmarks: () => request('/users/me/bookmarks'),
+  myNotifications: () => request('/users/me/notifications'),
+  followers: (username) => request(`/users/${encodeURIComponent(username)}/followers`),
+  following: (username) => request(`/users/${encodeURIComponent(username)}/following`),
   profile: (username) => request(`/users/${encodeURIComponent(username)}`),
   updateProfile: (body) => request('/users/me', { method: 'PUT', body: JSON.stringify(body) }),
   toggleFollow: (username) => request(`/users/${encodeURIComponent(username)}/follow`, { method: 'POST' }),

@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import StoryCard from '../components/StoryCard';
+import FollowListModal from '../components/FollowListModal';
 import { PageLoader } from '../components/LoadingSkeleton';
 import { formatDate } from '../lib/utils';
 
@@ -28,6 +29,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('published');
   const [editOpen, setEditOpen] = useState(false);
+  const [followModal, setFollowModal] = useState(null); // null | 'followers' | 'following'
 
   // Edit form state
   const [displayName, setDisplayName] = useState('');
@@ -165,14 +167,22 @@ export default function ProfilePage() {
                   <span className="font-semibold text-ink">{profile.storiesCount}</span>{' '}
                   <span className="text-muted">stories</span>
                 </div>
-                <div>
+                <button
+                  type="button"
+                  onClick={() => setFollowModal('followers')}
+                  className="hover:text-accent transition-colors"
+                >
                   <span className="font-semibold text-ink">{profile.followersCount}</span>{' '}
                   <span className="text-muted">followers</span>
-                </div>
-                <div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFollowModal('following')}
+                  className="hover:text-accent transition-colors"
+                >
                   <span className="font-semibold text-ink">{profile.followingCount}</span>{' '}
                   <span className="text-muted">following</span>
-                </div>
+                </button>
                 <div className="text-xs text-muted">
                   Joined {formatDate(profile.createdAt)}
                 </div>
@@ -422,6 +432,14 @@ export default function ProfilePage() {
           </form>
         </div>
       )}
+
+      <FollowListModal
+        isOpen={Boolean(followModal)}
+        onClose={() => setFollowModal(null)}
+        username={profile.username}
+        mode={followModal || 'followers'}
+        onCountsChanged={loadProfile}
+      />
     </div>
   );
 }

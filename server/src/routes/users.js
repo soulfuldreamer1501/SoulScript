@@ -30,6 +30,134 @@ router.get('/writers', optionalAuth, (req, res) => {
   res.json({ writers });
 });
 
+// Current user's notifications (derived live from likes, comments, replies & followers)
+router.get('/me/notifications', requireAuth, (req, res) => {
+  const db = getDb();
+  const meId = req.user.id;
+  const myStories = db.stories.filter((s) => s.author_id === meId);
+  const myStoryMap = new Map(myStories.map((s) => [s.id, s]));
+  const myCommentIds = new Set(
+    db.comments.filter((c) => c.author_id === meId).map((c) => c.id)
+  );
+  const notifications = [];
+
+  // 1. Likes on my stories (skip self-likes)
+  for (const like of db.likes) {
+    const story = myStoryMap.get(like.story_id);
+    if (!story || like.user_id === meId) continue;
+    const actor = db.users.find((u) => u.id === like.user_id);
+    if (!actor) continue;
+    notifications.push({
+      id: `like-${like.user_id}-${like.story_id}`,
+      type: 'like',
+      actor: {
+        id: actor.id,
+        username: actor.username,
+        displayName: actor.display_name,
+        avatarUrl: actor.avatar_url || '',
+      },
+      message: `liked your story`,
+      storyTitle: story.title,
+      link: `/story/${story.slug}`,
+      createdAt: like.created_at,
+    });
+  }
+
+  // 2. Comments on my stories & replies to my comments (skip self-comments)
+  for (const comment of db.comments) {
+    if (comment.author_id === meId) continue;
+    const story = db.stories.find((s) => s.id === comment.story_id);
+    if (!story) continue;
+    const actor = db.users.find((u) => u.id === comment.author_id);
+    if (!actor) continue;
+
+    const isReplyToMe = comment.parent_id && myCommentIds.has(comment.parent_id);
+    const isCommentOnMyStory = myStoryMap.has(comment.story_id);
+    if (!isReplyToMe && !isCommentOnMyStory) continue;
+
+    notifications.push({
+      id: `comment-${comment.id}`,
+      type: isReplyToMe ? 'reply' : 'comment',
+      actor: {
+        id: actor.id,
+        username: actor.username,
+        displayName: actor.display_name,
+        avatarUrl: actor.avatar_url || '',
+      },
+      message: isReplyToMe ? `replied to your comment on` : `commented on`,
+      storyTitle: story.title,
+      snippet: String(comment.body || '').slice(0, 90),
+      link: `/story/${story.slug}#comments`,
+      createdAt: comment.created_at,
+    });
+  }
+
+  // 3. New followers
+  for (const follow of db.followers) {
+    if (follow.following_id !== meId || follow.follower_id === meId) continue;
+    const actor = db.users.find((u) => u.id === follow.follower_id);
+    if (!actor) continue;
+    notifications.push({
+      id: `follow-${follow.follower_id}`,
+      type: 'follow',
+      actor: {
+        id: actor.id,
+        username: actor.username,
+        displayName: actor.display_name,
+        avatarUrl: actor.avatar_url || '',
+      },
+      message: `started following you`,
+      storyTitle: '',
+      link: `/profile/${actor.username}`,
+      createdAt: follow.created_at,
+    });
+  }
+
+  notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  res.json({
+    notifications: notifications.slice(0, 40),
+  });
+});
+
+// Followers list for a user
+router.get('/:username/followers', optionalAuth, (req, res) => {
+  const db = getDb();
+  const viewerId = req.user?.id || null;
+  const target = db.users.find(
+    (u) => u.username.toLowerCase() === req.params.username.toLowerCase()
+  );
+  if (!target) return res.status(404).json({ error: 'Writer not found.' });
+
+  const users = db.followers
+    .filter((f) => f.following_id === target.id)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((f) => db.users.find((u) => u.id === f.follower_id))
+    .filter(Boolean)
+    .map((u) => enrichWriter(u, viewerId));
+
+  res.json({ users });
+});
+
+// Following list for a user
+router.get('/:username/following', optionalAuth, (req, res) => {
+  const db = getDb();
+  const viewerId = req.user?.id || null;
+  const target = db.users.find(
+    (u) => u.username.toLowerCase() === req.params.username.toLowerCase()
+  );
+  if (!target) return res.status(404).json({ error: 'Writer not found.' });
+
+  const users = db.followers
+    .filter((f) => f.follower_id === target.id)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((f) => db.users.find((u) => u.id === f.following_id))
+    .filter(Boolean)
+    .map((u) => enrichWriter(u, viewerId));
+
+  res.json({ users });
+});
+
 // Current user's bookmarks
 router.get('/me/bookmarks', requireAuth, (req, res) => {
   const db = getDb();
