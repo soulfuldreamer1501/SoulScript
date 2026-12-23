@@ -4,7 +4,9 @@
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {
-    "androidScheme": "https"
+    "url": "https://writeasyougo.vercel.app",
+    "androidScheme": "https",
+    "cleartext": false
   },
   "android": {
     "backgroundColor": "#FAF8F5",
