@@ -1,4 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { api, getToken, setToken } from '../lib/api';
 import { isSupabaseAuthConfigured, supabase } from '../lib/supabase';
 
@@ -80,6 +83,65 @@ export function AuthProvider({ children }) {
 
     return () => {
       subscription?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  // Native Android APK deep-link listener (soulscript://auth/callback)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || !isSupabaseAuthConfigured || !supabase) return;
+
+    let listenerHandle = null;
+
+    const handleDeepLink = async (event) => {
+      const urlStr = event?.url || '';
+      if (!urlStr.startsWith('soulscript://auth')) return;
+
+      await Browser.close().catch(() => {});
+
+      try {
+        const parsed = new URL(urlStr);
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+        const accessTokenFromHash = hashParams.get('access_token');
+        const refreshTokenFromHash = hashParams.get('refresh_token');
+        const code = parsed.searchParams.get('code');
+
+        let accessToken = accessTokenFromHash;
+
+        if (!accessToken && code) {
+          const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+          accessToken = data?.session?.access_token;
+        } else if (accessToken && refreshTokenFromHash) {
+          await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshTokenFromHash,
+          }).catch(() => {});
+        }
+
+        if (!accessToken) return;
+
+        exchangingRef.current = true;
+        sessionStorage.removeItem('soulscript_oauth_pending');
+        const res = await api.googleAuth({ accessToken });
+        setToken(res.token);
+        setUser(res.user);
+        setOauthRedirectUser(res.user);
+        await supabase.auth.signOut().catch(() => {});
+      } catch (err) {
+        console.error('[Native OAuth callback failed]', err);
+        sessionStorage.removeItem('soulscript_oauth_pending');
+      } finally {
+        exchangingRef.current = false;
+        setLoading(false);
+      }
+    };
+
+    CapApp.addListener('appUrlOpen', handleDeepLink).then((handle) => {
+      listenerHandle = handle;
+    });
+
+    return () => {
+      listenerHandle?.remove?.();
     };
   }, []);
 

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { Feather, ArrowRight, KeyRound, Mail, User, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -64,6 +66,24 @@ export default function AuthPage() {
     try {
       if (isSupabaseAuthConfigured && supabase) {
         sessionStorage.setItem('soulscript_oauth_pending', '1');
+
+        if (Capacitor.isNativePlatform()) {
+          // Stay inside the Android APK using custom deep-link callback
+          const { data, error } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+              redirectTo: 'soulscript://auth/callback',
+              skipBrowserRedirect: true,
+            },
+          });
+          if (error) throw error;
+          if (data?.url) {
+            await Browser.open({ url: data.url });
+          }
+          setSubmitting(false);
+          return;
+        }
+
         const { error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
           options: {
