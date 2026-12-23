@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Feather, Download } from 'lucide-react';
 
 const APK_DOWNLOAD_URL =
-  import.meta.env.VITE_APK_URL || '/downloads/SoulScript.apk';
+  import.meta.env.VITE_APK_URL || '/downloads/app-debug.apk';
 
 export default function Footer() {
   return (
@@ -24,7 +24,7 @@ export default function Footer() {
             <div>
               <a
                 href={APK_DOWNLOAD_URL}
-                download="SoulScript.apk"
+                download="app-debug.apk"
                 className="inline-flex items-center gap-2 rounded-full border border-line bg-paper px-4 py-2 text-xs font-semibold text-ink hover:border-accent hover:text-accent transition-colors shadow-sm"
               >
                 <Download className="h-3.5 w-3.5 text-accent" />
