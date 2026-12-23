@@ -37,6 +37,14 @@ app.use(
 );
 app.use(express.json({ limit: '1mb' }));
 
+// Collapse accidental duplicate leading slashes (e.g. //api/... -> /api/...)
+app.use((req, _res, next) => {
+  if (req.url.startsWith('//')) {
+    req.url = req.url.replace(/^\/{2,}/, '/');
+  }
+  next();
+});
+
 // Gentle rate limiting for auth endpoints
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

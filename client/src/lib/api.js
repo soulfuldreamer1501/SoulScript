@@ -1,4 +1,5 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const RAW_API_BASE = (import.meta.env.VITE_API_URL || '/api').trim();
+const API_BASE = RAW_API_BASE.replace(/([^:]\/)\/+/g, '$1').replace(/\/+$/, '');
 
 const TOKEN_KEY = 'soulscript_token';
 
