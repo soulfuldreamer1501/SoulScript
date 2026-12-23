@@ -1,11 +1,14 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, getToken, setToken } from '../lib/api';
+import { isSupabaseAuthConfigured, supabase } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [oauthRedirectUser, setOauthRedirectUser] = useState(null);
+  const exchangingRef = useRef(false);
 
   const loadSession = useCallback(async () => {
     const token = getToken();
@@ -28,6 +31,61 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     loadSession();
   }, [loadSession]);
+
+  // Global Supabase OAuth listener — catches Google redirects on ANY route (/, /auth, etc.)
+  useEffect(() => {
+    if (!isSupabaseAuthConfigured || !supabase) return;
+
+    const exchangeSession = async (session) => {
+      if (!session?.access_token || exchangingRef.current) return;
+      // Only exchange when we just returned from OAuth (URL has auth params or no app token yet)
+      const hasOAuthParams =
+        window.location.hash.includes('access_token=') ||
+        window.location.search.includes('code=') ||
+        sessionStorage.getItem('soulscript_oauth_pending') === '1';
+      if (!hasOAuthParams && getToken()) return;
+
+      exchangingRef.current = true;
+      try {
+        sessionStorage.removeItem('soulscript_oauth_pending');
+        const res = await api.googleAuth({ accessToken: session.access_token });
+        setToken(res.token);
+        setUser(res.user);
+        setOauthRedirectUser(res.user);
+        await supabase.auth.signOut().catch(() => {});
+        // Clean hash/code from browser URL cleanly
+        if (window.location.hash.includes('access_token=') || window.location.search.includes('code=')) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      } catch (err) {
+        console.error('[Google OAuth exchange failed]', err);
+        sessionStorage.removeItem('soulscript_oauth_pending');
+      } finally {
+        exchangingRef.current = false;
+        setLoading(false);
+      }
+    };
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.access_token) {
+        exchangeSession(session);
+      }
+    });
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data?.session?.access_token) {
+        exchangeSession(data.session);
+      }
+    });
+
+    return () => {
+      subscription?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  const clearOauthRedirect = useCallback(() => {
+    setOauthRedirectUser(null);
+  }, []);
 
   const login = async (credentials) => {
     const data = await api.login(credentials);
@@ -70,6 +128,8 @@ export function AuthProvider({ children }) {
         user,
         loading,
         isAuthenticated: Boolean(user),
+        oauthRedirectUser,
+        clearOauthRedirect,
         login,
         signup,
         googleLogin,

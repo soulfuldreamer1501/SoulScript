@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Feather, ArrowRight, KeyRound, Mail, User, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -25,43 +25,6 @@ export default function AuthPage() {
   const { login, signup, googleLogin } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
-
-  // Complete Google OAuth redirect if Supabase returned a verified session
-  useEffect(() => {
-    if (!isSupabaseAuthConfigured || !supabase) return;
-    let active = true;
-
-    async function checkOAuthCallback() {
-      const hasAuthParams =
-        window.location.hash.includes('access_token=') ||
-        window.location.search.includes('code=');
-      if (!hasAuthParams) return;
-
-      setSubmitting(true);
-      try {
-        const { data, error } = await supabase.auth.getSession();
-        if (error) throw error;
-        const accessToken = data?.session?.access_token;
-        if (!accessToken || !active) return;
-
-        const res = await googleLogin({ accessToken });
-        await supabase.auth.signOut();
-        window.history.replaceState({}, document.title, window.location.pathname);
-        showToast(`Welcome, ${res.user.displayName}!`, 'success');
-        const target = searchParams.get('next') || `/profile/${res.user.username}`;
-        navigate(target, { replace: true });
-      } catch (err) {
-        if (active) showToast(err.message || 'Google sign-in failed.', 'error');
-      } finally {
-        if (active) setSubmitting(false);
-      }
-    }
-
-    checkOAuthCallback();
-    return () => {
-      active = false;
-    };
-  }, [googleLogin, navigate, searchParams, showToast]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -100,18 +63,22 @@ export default function AuthPage() {
     setSubmitting(true);
     try {
       if (isSupabaseAuthConfigured && supabase) {
+        sessionStorage.setItem('soulscript_oauth_pending', '1');
         const { error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
           options: {
             redirectTo: `${window.location.origin}/auth`,
           },
         });
-        if (error) throw error;
+        if (error) {
+          sessionStorage.removeItem('soulscript_oauth_pending');
+          throw error;
+        }
         return; // Browser redirects to Google
       }
       const res = await googleLogin();
       showToast(`Signed in as ${res.user.displayName}.`, 'success');
-      navigate(nextUrl, { replace: true });
+      navigate(`/profile/${res.user.username}`, { replace: true });
     } catch (err) {
       showToast(err.message, 'error');
       setSubmitting(false);

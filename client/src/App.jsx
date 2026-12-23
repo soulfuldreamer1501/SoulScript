@@ -1,8 +1,8 @@
-import React, { useState, useCallback } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import React, { useState, useCallback, useEffect } from 'react';
+import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
-import { ToastProvider } from './context/ToastContext';
-import { AuthProvider } from './context/AuthContext';
+import { ToastProvider, useToast } from './context/ToastContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthGuard from './components/AuthGuard';
@@ -17,8 +17,29 @@ import BookmarksPage from './pages/BookmarksPage';
 import AuthPage from './pages/AuthPage';
 import NotFoundPage from './pages/NotFoundPage';
 
+function OAuthRedirectWatcher() {
+  const { oauthRedirectUser, clearOauthRedirect } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!oauthRedirectUser) return;
+    showToast(`Welcome, ${oauthRedirectUser.displayName}!`, 'success');
+    clearOauthRedirect();
+    navigate(`/profile/${oauthRedirectUser.username}`, { replace: true });
+  }, [oauthRedirectUser, clearOauthRedirect, navigate, showToast]);
+
+  return null;
+}
+
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
+  const isReturningFromOAuth =
+    typeof window !== 'undefined' &&
+    (window.location.hash.includes('access_token=') ||
+      window.location.search.includes('code=') ||
+      sessionStorage.getItem('soulscript_oauth_pending') === '1');
+
+  const [showSplash, setShowSplash] = useState(!isReturningFromOAuth);
   const handleSplashFinish = useCallback(() => setShowSplash(false), []);
 
   return (
@@ -27,6 +48,7 @@ export default function App() {
         <AuthProvider>
           {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
           <BrowserRouter>
+            <OAuthRedirectWatcher />
             <div className="flex min-h-screen flex-col bg-paper text-ink">
               <Navbar />
               <main className="flex-1">
