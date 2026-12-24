@@ -318,13 +318,19 @@ app.post('/api/auth/logout', (c) => c.json({ message: 'Signed out successfully.'
 // ============================================================
 app.get('/api/categories', async (c) => {
   const supabase = getSupabase(c.env);
-  const db = await loadSnapshot(supabase);
-  const categories = db.categories.map((cat) => ({
+  const [catRes, storyRes] = await Promise.all([
+    supabase.from('categories').select('*').order('id', { ascending: true }),
+    supabase.from('stories').select('category_slug').eq('status', 'published'),
+  ]);
+  const counts = new Map();
+  for (const s of storyRes.data || []) {
+    counts.set(s.category_slug, (counts.get(s.category_slug) || 0) + 1);
+  }
+  const categories = (catRes.data || []).map((cat) => ({
     ...cat,
-    storiesCount: db.stories.filter(
-      (s) => s.status === 'published' && s.category_slug === cat.slug
-    ).length,
+    storiesCount: counts.get(cat.slug) || 0,
   }));
+  c.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
   return c.json({ categories });
 });
 
@@ -345,7 +351,10 @@ app.get('/api/stories/feed', async (c) => {
   const viewerId = viewer?.id || null;
   const db = await loadSnapshot(getSupabase(c.env));
   const published = db.stories.filter((s) => s.status === 'published');
-  const enriched = published.map((s) => enrichStory(db, s, viewerId));
+  const enriched = published.map((s) => {
+    const { content: _omit, ...card } = enrichStory(db, s, viewerId);
+    return card;
+  });
 
   const trending = [...enriched]
     .sort(
@@ -387,6 +396,9 @@ app.get('/api/stories/feed', async (c) => {
     .slice(0, 12)
     .map(([tag, count]) => ({ tag, count }));
 
+  if (!viewerId) {
+    c.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  }
   return c.json({ trending, recent, mostLiked, recommended, popularWriters, popularTags });
 });
 

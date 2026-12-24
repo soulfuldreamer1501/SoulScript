@@ -1,5 +1,10 @@
 const RAW_API_BASE = (import.meta.env.VITE_API_URL || '/api').trim();
-export const API_BASE = RAW_API_BASE.replace(/([^:]\/)\/+/g, '$1').replace(/\/+$/, '');
+const CLEAN_API_BASE = RAW_API_BASE.replace(/([^:]\/)\/+/g, '$1').replace(/\/+$/, '');
+// Ensure full backend origins always target /api even if env var omitted the suffix
+export const API_BASE =
+  /^https?:\/\//i.test(CLEAN_API_BASE) && !/\/api$/i.test(CLEAN_API_BASE)
+    ? `${CLEAN_API_BASE}/api`
+    : CLEAN_API_BASE;
 
 // Resolve health endpoint origin from VITE_API_URL without hardcoding any host
 export function getHealthUrl() {

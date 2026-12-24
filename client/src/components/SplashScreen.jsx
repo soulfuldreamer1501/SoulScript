@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { checkServerHealth } from '../lib/api';
 
-const WAKE_RETRY_MS = 3000;
-const EXTENDED_WAIT_ATTEMPTS = 12; // ~36–60s before showing the quiet retry button
+const WAKE_RETRY_MS = 6000;
+const EXTENDED_WAIT_ATTEMPTS = 8; // ~48s before showing the quiet retry button
 
 /**
  * Hand-tuned continuous cubic-bezier cursive strokes for "SoulScript"
