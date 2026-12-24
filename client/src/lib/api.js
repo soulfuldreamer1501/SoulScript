@@ -1,5 +1,53 @@
 const RAW_API_BASE = (import.meta.env.VITE_API_URL || '/api').trim();
-const API_BASE = RAW_API_BASE.replace(/([^:]\/)\/+/g, '$1').replace(/\/+$/, '');
+export const API_BASE = RAW_API_BASE.replace(/([^:]\/)\/+/g, '$1').replace(/\/+$/, '');
+
+// Resolve health endpoint origin from VITE_API_URL without hardcoding any host
+export function getHealthUrl() {
+  if (/^https?:\/\//i.test(API_BASE)) {
+    const origin = API_BASE.replace(/\/api$/i, '');
+    return `${origin}/health`;
+  }
+  return `${API_BASE}/health`;
+}
+
+let healthConfirmed = false;
+let inFlightHealthPromise = null;
+
+/**
+ * Checks whether the backend server is awake & initialized.
+ * Deduplicates concurrent calls so multiple mounts never spam /health.
+ */
+export async function checkServerHealth({ timeoutMs = 8000 } = {}) {
+  if (healthConfirmed) return true;
+  if (inFlightHealthPromise) return inFlightHealthPromise;
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  inFlightHealthPromise = (async () => {
+    try {
+      const res = await fetch(getHealthUrl(), {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      const isOnline = data?.status === 'online' || data?.status === 'ok';
+      if (isOnline) {
+        healthConfirmed = true;
+      }
+      return isOnline;
+    } catch {
+      return false;
+    } finally {
+      window.clearTimeout(timeoutId);
+      inFlightHealthPromise = null;
+    }
+  })();
+
+  return inFlightHealthPromise;
+}
 
 const TOKEN_KEY = 'soulscript_token';
 

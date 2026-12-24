@@ -1,4 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { checkServerHealth } from '../lib/api';
+
+const WAKE_RETRY_MS = 3000;
+const EXTENDED_WAIT_ATTEMPTS = 12; // ~36–60s before showing the friendly retry note
+
+const STATUS_MESSAGES = [
+  'Initializing application...',
+  'Connecting to server...',
+  'Waking up server...',
+  'Establishing connection...',
+];
 
 /**
  * Hand-tuned continuous cubic-bezier cursive strokes for "SoulScript"
@@ -76,7 +87,97 @@ export default function SplashScreen({ onFinish }) {
   const penGroupRef = useRef(null);
   const shadowRef = useRef(null);
   const [phase, setPhase] = useState('playing'); // playing | settle | exit | done
+  const [serverReady, setServerReady] = useState(false);
+  const [animReady, setAnimReady] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [statusMessage, setStatusMessage] = useState(STATUS_MESSAGES[0]);
+  const [showExtendedNotice, setShowExtendedNotice] = useState(false);
+
   const doneRef = useRef(false);
+  const exitedRef = useRef(false);
+  const retryTimerRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  const runHealthCheck = useCallback(async (attemptIndex) => {
+    if (!mountedRef.current || doneRef.current) return;
+
+    if (attemptIndex === 0) {
+      setStatusMessage('Initializing application...');
+    } else if (attemptIndex === 1) {
+      setStatusMessage('Connecting to server...');
+    } else if (attemptIndex % 2 === 0) {
+      setStatusMessage('Waking up server...');
+    } else {
+      setStatusMessage('Establishing connection...');
+    }
+
+    const online = await checkServerHealth({ timeoutMs: 8000 });
+    if (!mountedRef.current || doneRef.current) return;
+
+    if (online) {
+      setStatusMessage('Server connected!');
+      setShowExtendedNotice(false);
+      setServerReady(true);
+      return;
+    }
+
+    const nextAttempt = attemptIndex + 1;
+    setAttempts(nextAttempt);
+    if (nextAttempt >= EXTENDED_WAIT_ATTEMPTS) {
+      setShowExtendedNotice(true);
+    }
+
+    retryTimerRef.current = window.setTimeout(() => {
+      runHealthCheck(nextAttempt);
+    }, WAKE_RETRY_MS);
+  }, []);
+
+  // Automatically wake up the backend as soon as the splash screen mounts
+  useEffect(() => {
+    mountedRef.current = true;
+    runHealthCheck(0);
+
+    return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [runHealthCheck]);
+
+  const handleManualRetry = () => {
+    if (retryTimerRef.current) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    setShowExtendedNotice(false);
+    setStatusMessage('Connecting to server...');
+    runHealthCheck(attempts + 1);
+  };
+
+  // Exit smoothly only after BOTH the pen animation and server wake-up finish
+  useEffect(() => {
+    if (!animReady || !serverReady || exitedRef.current) return;
+    exitedRef.current = true;
+
+    const tExit = window.setTimeout(() => {
+      if (!doneRef.current) setPhase('exit');
+    }, 360);
+
+    const tDone = window.setTimeout(() => {
+      if (!doneRef.current) {
+        doneRef.current = true;
+        setPhase('done');
+        onFinish?.();
+      }
+    }, 1060);
+
+    return () => {
+      window.clearTimeout(tExit);
+      window.clearTimeout(tDone);
+    };
+  }, [animReady, serverReady, onFinish]);
 
   useEffect(() => {
     const prefersReduced =
@@ -97,16 +198,8 @@ export default function SplashScreen({ onFinish }) {
         p.style.strokeDashoffset = '0';
       });
       setPhase('settle');
-      const t1 = setTimeout(() => setPhase('exit'), 500);
-      const t2 = setTimeout(() => {
-        doneRef.current = true;
-        setPhase('done');
-        onFinish?.();
-      }, 1100);
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      const tAnim = window.setTimeout(() => setAnimReady(true), 600);
+      return () => window.clearTimeout(tAnim);
     }
 
     let rafId = null;
@@ -241,24 +334,15 @@ export default function SplashScreen({ onFinish }) {
 
     rafId = requestAnimationFrame(tick);
 
-    const tExit = setTimeout(() => {
-      if (!doneRef.current) setPhase('exit');
-    }, totalDrawEnd + 780);
-
-    const tDone = setTimeout(() => {
-      if (!doneRef.current) {
-        doneRef.current = true;
-        setPhase('done');
-        onFinish?.();
-      }
-    }, totalDrawEnd + 1480);
+    const tAnimDone = window.setTimeout(() => {
+      setAnimReady(true);
+    }, totalDrawEnd + 420);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      clearTimeout(tExit);
-      clearTimeout(tDone);
+      window.clearTimeout(tAnimDone);
     };
-  }, [onFinish]);
+  }, []);
 
   if (phase === 'done') return null;
 
@@ -424,6 +508,42 @@ export default function SplashScreen({ onFinish }) {
         >
           Where stories find their readers
         </p>
+
+        {/* Automatic Server Wake-Up Status & Loading Indicator */}
+        <div
+          className="mt-8 flex flex-col items-center gap-3 min-h-[56px]"
+          aria-live="polite"
+        >
+          <div className="flex items-center gap-2.5 text-xs font-medium tracking-wide text-muted">
+            {!serverReady ? (
+              <span className="inline-flex items-center gap-1" aria-hidden="true">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+                <span className="h-1.5 w-1.5 rounded-full bg-accent/70 animate-pulse [animation-delay:180ms]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-accent/40 animate-pulse [animation-delay:360ms]" />
+              </span>
+            ) : (
+              <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+            )}
+            <span className={serverReady ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted'}>
+              {statusMessage}
+            </span>
+          </div>
+
+          {showExtendedNotice && !serverReady && (
+            <div className="animate-fade-up flex flex-col items-center gap-2 text-center max-w-xs">
+              <p className="text-[11px] text-muted/90 leading-relaxed">
+                The server is taking a little longer than usual to wake up. We’re still trying automatically.
+              </p>
+              <button
+                type="button"
+                onClick={handleManualRetry}
+                className="rounded-full border border-line bg-surface px-4 py-1.5 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent transition-colors"
+              >
+                Retry now
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

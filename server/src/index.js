@@ -60,9 +60,12 @@ const authLimiter = rateLimit({
   message: { error: 'Too many requests. Please wait a moment and try again.' },
 });
 
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'SoulScript API', driver: env.dbDriver });
-});
+const healthHandler = (_req, res) => {
+  res.status(200).json({ status: 'online', service: 'SoulScript API', driver: env.dbDriver });
+};
+
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
 
 app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/categories', categoryRoutes);
