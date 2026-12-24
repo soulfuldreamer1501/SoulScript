@@ -1,0 +1,1069 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { enrichStory, enrichWriter, getSupabase, loadSnapshot } from './supabase.js';
+import {
+  base64ToUint8Array,
+  calculateReadingTime,
+  isValidAvatarUrl,
+  normalizeTag,
+  pickCoverTone,
+  privateUser,
+  publicUser,
+  randomHex,
+  sanitizeText,
+  sha256Hex,
+  signJwt,
+  slugify,
+  verifyJwt,
+} from './utils.js';
+
+const app = new Hono();
+
+// Normalize accidental duplicate leading slashes (//api/... -> /api/...)
+app.use('*', async (c, next) => {
+  const url = new URL(c.req.url);
+  if (url.pathname.startsWith('//')) {
+    url.pathname = url.pathname.replace(/^\/{2,}/, '/');
+    return c.redirect(url.toString(), 308);
+  }
+  await next();
+});
+
+// CORS
+app.use(
+  '*',
+  cors({
+    origin: (origin, c) => {
+      if (!origin) return '*';
+      const clean = origin.replace(/\/+$/, '');
+      const allowed = String(c.env.CLIENT_URL || '')
+        .split(',')
+        .map((u) => u.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
+        .concat([
+          'http://localhost:5173',
+          'http://127.0.0.1:5173',
+          'https://localhost',
+          'http://localhost',
+          'capacitor://localhost',
+        ]);
+      return allowed.includes(clean) ? origin : allowed[0] || '';
+    },
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
+  })
+);
+
+// Helper: extract & verify JWT user
+async function getAuthUser(c) {
+  const header = c.req.header('authorization') || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  if (!token) return null;
+  try {
+    const payload = await verifyJwt(token, c.env);
+    const supabase = getSupabase(c.env);
+    const { data: user } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', payload.sub)
+      .maybeSingle();
+    return user || null;
+  } catch {
+    return null;
+  }
+}
+
+async function requireUser(c) {
+  const user = await getAuthUser(c);
+  if (!user) return { error: c.json({ error: 'Please sign in to continue.' }, 401) };
+  return { user };
+}
+
+// ============================================================
+// HEALTH
+// ============================================================
+const health = (c) =>
+  c.json({ status: 'online', service: 'SoulScript Worker API', driver: 'supabase' }, 200);
+app.get('/', health);
+app.get('/health', health);
+app.get('/api/health', health);
+
+// ============================================================
+// AUTH
+// ============================================================
+const signupSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username must be at least 3 characters.')
+    .max(24, 'Username must be at most 24 characters.')
+    .regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain letters, numbers, and underscores.'),
+  email: z.string().trim().email('Please enter a valid email address.').toLowerCase(),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  displayName: z.string().trim().min(1).max(60).optional(),
+});
+
+const loginSchema = z.object({
+  identifier: z.string().trim().min(1, 'Enter your username or email.'),
+  password: z.string().min(1, 'Enter your password.'),
+});
+
+app.post('/api/auth/signup', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = signupSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+
+  const { username, email, password, displayName } = parsed.data;
+  const supabase = getSupabase(c.env);
+
+  const { data: existingUsername } = await supabase
+    .from('users')
+    .select('id')
+    .ilike('username', username)
+    .maybeSingle();
+  if (existingUsername) return c.json({ error: 'That username is already taken. Try another one.' }, 409);
+
+  const { data: existingEmail } = await supabase
+    .from('users')
+    .select('id')
+    .ilike('email', email)
+    .maybeSingle();
+  if (existingEmail) return c.json({ error: 'An account with that email already exists.' }, 409);
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const now = new Date().toISOString();
+  const newUser = {
+    id: crypto.randomUUID(),
+    username,
+    email,
+    password_hash: passwordHash,
+    display_name: displayName || username,
+    avatar_url: '',
+    bio: '',
+    provider: 'local',
+    likes_public: false,
+    bookmarks_public: false,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const { error } = await supabase.from('users').insert(newUser);
+  if (error) return c.json({ error: error.message }, 500);
+
+  const token = await signJwt(newUser, c.env);
+  return c.json({ token, user: privateUser(newUser) }, 201);
+});
+
+app.post('/api/auth/login', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = loginSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+
+  const { identifier, password } = parsed.data;
+  const supabase = getSupabase(c.env);
+
+  const { data: user } = await supabase
+    .from('users')
+    .select('*')
+    .or(`username.ilike.${identifier},email.ilike.${identifier}`)
+    .maybeSingle();
+
+  if (!user || !user.password_hash) {
+    return c.json({ error: 'Invalid username/email or password.' }, 401);
+  }
+  const matches = await bcrypt.compare(password, user.password_hash);
+  if (!matches) return c.json({ error: 'Invalid username/email or password.' }, 401);
+
+  const token = await signJwt(user, c.env);
+  return c.json({ token, user: privateUser(user) });
+});
+
+app.post('/api/auth/google', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const accessToken = String(body?.accessToken || '').trim();
+  if (!accessToken || accessToken.length < 10) {
+    return c.json({ error: 'Google verification token is required.' }, 401);
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: authData, error: authError } = await supabase.auth.getUser(accessToken);
+  if (authError || !authData?.user?.email) {
+    return c.json({ error: 'Invalid or expired Google session. Please try again.' }, 401);
+  }
+
+  const email = authData.user.email.toLowerCase();
+  const meta = authData.user.user_metadata || {};
+  const displayName = meta.full_name || meta.name || email.split('@')[0];
+  const avatarUrl = meta.avatar_url || meta.picture || '';
+
+  let { data: user } = await supabase
+    .from('users')
+    .select('*')
+    .ilike('email', email)
+    .maybeSingle();
+
+  if (!user) {
+    const baseUsername =
+      email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 18) || 'writer';
+    let username = baseUsername;
+    let counter = 1;
+    while (true) {
+      const { data: taken } = await supabase
+        .from('users')
+        .select('id')
+        .ilike('username', username)
+        .maybeSingle();
+      if (!taken) break;
+      username = `${baseUsername.slice(0, 18)}_${counter++}`;
+    }
+
+    const now = new Date().toISOString();
+    user = {
+      id: crypto.randomUUID(),
+      username,
+      email,
+      password_hash: null,
+      display_name: displayName,
+      avatar_url: avatarUrl,
+      bio: 'Storyteller exploring SoulScript via Google.',
+      provider: 'google',
+      likes_public: false,
+      bookmarks_public: false,
+      created_at: now,
+      updated_at: now,
+    };
+    const { error } = await supabase.from('users').insert(user);
+    if (error) return c.json({ error: error.message }, 500);
+  } else if (avatarUrl && !user.avatar_url) {
+    await supabase
+      .from('users')
+      .update({ avatar_url: avatarUrl, updated_at: new Date().toISOString() })
+      .eq('id', user.id);
+    user.avatar_url = avatarUrl;
+  }
+
+  const token = await signJwt(user, c.env);
+  return c.json({ token, user: privateUser(user) });
+});
+
+app.post('/api/auth/forgot-password', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = String(body?.email || '').trim().toLowerCase();
+  if (!email.includes('@')) return c.json({ error: 'Enter a valid email address.' }, 400);
+
+  const supabase = getSupabase(c.env);
+  const { data: user } = await supabase.from('users').select('id').ilike('email', email).maybeSingle();
+  if (user) {
+    const rawToken = randomHex(24);
+    const hash = await sha256Hex(rawToken);
+    await supabase
+      .from('users')
+      .update({
+        reset_token_hash: hash,
+        reset_token_expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id);
+  }
+  return c.json({ message: 'If an account matches that email, we prepared a password reset link.' });
+});
+
+app.post('/api/auth/reset-password', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const token = String(body?.token || '').trim();
+  const password = String(body?.password || '');
+  if (token.length < 10) return c.json({ error: 'Invalid reset token.' }, 400);
+  if (password.length < 8) return c.json({ error: 'New password must be at least 8 characters.' }, 400);
+
+  const supabase = getSupabase(c.env);
+  const hash = await sha256Hex(token);
+  const { data: user } = await supabase
+    .from('users')
+    .select('id, reset_token_expires_at')
+    .eq('reset_token_hash', hash)
+    .maybeSingle();
+
+  if (!user || !user.reset_token_expires_at || new Date(user.reset_token_expires_at).getTime() <= Date.now()) {
+    return c.json({ error: 'This reset link is invalid or has expired.' }, 400);
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  await supabase
+    .from('users')
+    .update({
+      password_hash: passwordHash,
+      reset_token_hash: null,
+      reset_token_expires_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', user.id);
+
+  return c.json({ message: 'Password updated! You can now sign in with your new password.' });
+});
+
+app.get('/api/auth/me', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+  return c.json({ user: privateUser(user) });
+});
+
+app.post('/api/auth/logout', (c) => c.json({ message: 'Signed out successfully.' }));
+
+// ============================================================
+// CATEGORIES
+// ============================================================
+app.get('/api/categories', async (c) => {
+  const supabase = getSupabase(c.env);
+  const db = await loadSnapshot(supabase);
+  const categories = db.categories.map((cat) => ({
+    ...cat,
+    storiesCount: db.stories.filter(
+      (s) => s.status === 'published' && s.category_slug === cat.slug
+    ).length,
+  }));
+  return c.json({ categories });
+});
+
+// ============================================================
+// STORIES
+// ============================================================
+const storyInputSchema = z.object({
+  title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(140),
+  description: z.string().trim().max(320).optional().default(''),
+  content: z.string().trim().min(10, 'Write at least a few words for your story.').max(100000),
+  categorySlug: z.string().trim().min(1, 'Please choose a category.'),
+  tags: z.array(z.string()).max(8).optional().default([]),
+  status: z.enum(['draft', 'published']).optional().default('draft'),
+});
+
+app.get('/api/stories/feed', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const db = await loadSnapshot(getSupabase(c.env));
+  const published = db.stories.filter((s) => s.status === 'published');
+  const enriched = published.map((s) => enrichStory(db, s, viewerId));
+
+  const trending = [...enriched]
+    .sort(
+      (a, b) =>
+        b.likesCount * 5 +
+        b.commentsCount * 6 +
+        b.viewsCount * 0.05 -
+        (a.likesCount * 5 + a.commentsCount * 6 + a.viewsCount * 0.05)
+    )
+    .slice(0, 6);
+  const recent = [...enriched]
+    .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt))
+    .slice(0, 6);
+  const mostLiked = [...enriched]
+    .sort((a, b) => b.likesCount - a.likesCount || new Date(b.publishedAt) - new Date(a.publishedAt))
+    .slice(0, 6);
+  const recommended = [...enriched]
+    .sort(
+      (a, b) =>
+        (b.readingTime <= 3 ? 2 : 0) +
+        b.commentsCount * 2 +
+        b.likesCount -
+        ((a.readingTime <= 3 ? 2 : 0) + a.commentsCount * 2 + a.likesCount)
+    )
+    .slice(0, 4);
+  const popularWriters = db.users
+    .map((u) => enrichWriter(db, u, viewerId))
+    .filter((w) => w.storiesCount > 0)
+    .sort((a, b) => b.followersCount * 3 + b.totalLikes - (a.followersCount * 3 + a.totalLikes))
+    .slice(0, 6);
+
+  const tagsMap = new Map();
+  for (const t of db.storyTags) {
+    if (!published.some((s) => s.id === t.story_id)) continue;
+    tagsMap.set(t.tag, (tagsMap.get(t.tag) || 0) + 1);
+  }
+  const popularTags = [...tagsMap.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([tag, count]) => ({ tag, count }));
+
+  return c.json({ trending, recent, mostLiked, recommended, popularWriters, popularTags });
+});
+
+app.get('/api/stories/mine', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+  const db = await loadSnapshot(getSupabase(c.env));
+  const mine = db.stories
+    .filter((s) => s.author_id === user.id)
+    .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+    .map((s) => enrichStory(db, s, user.id));
+  return c.json({
+    drafts: mine.filter((s) => s.status === 'draft'),
+    published: mine.filter((s) => s.status === 'published'),
+  });
+});
+
+app.get('/api/stories', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const db = await loadSnapshot(getSupabase(c.env));
+
+  const q = String(c.req.query('q') || '').trim().toLowerCase();
+  const category = String(c.req.query('category') || '').trim().toLowerCase();
+  const tag = String(c.req.query('tag') || '').trim().toLowerCase();
+  const author = String(c.req.query('author') || '').trim().toLowerCase();
+  const sort = String(c.req.query('sort') || 'recent').toLowerCase();
+  const limit = Math.min(50, Math.max(1, Number(c.req.query('limit')) || 24));
+
+  let stories = db.stories.filter((s) => s.status === 'published');
+  if (category && category !== 'all') {
+    stories = stories.filter((s) => s.category_slug.toLowerCase() === category);
+  }
+  if (tag) {
+    const ids = new Set(db.storyTags.filter((t) => t.tag.toLowerCase() === tag).map((t) => t.story_id));
+    stories = stories.filter((s) => ids.has(s.id));
+  }
+  if (author) {
+    const au = db.users.find((u) => u.username.toLowerCase() === author);
+    stories = au ? stories.filter((s) => s.author_id === au.id) : [];
+  }
+
+  let enriched = stories.map((s) => enrichStory(db, s, viewerId));
+  if (q) {
+    enriched = enriched.filter((s) =>
+      [s.title, s.description, s.content, s.category.name, s.author?.username || '', s.author?.displayName || '', ...(s.tags || [])]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }
+
+  if (sort === 'popular') {
+    enriched.sort((a, b) => b.viewsCount + b.likesCount * 20 + b.commentsCount * 25 - (a.viewsCount + a.likesCount * 20 + a.commentsCount * 25));
+  } else if (sort === 'liked') {
+    enriched.sort((a, b) => b.likesCount - a.likesCount || new Date(b.publishedAt) - new Date(a.publishedAt));
+  } else if (sort === 'commented') {
+    enriched.sort((a, b) => b.commentsCount - a.commentsCount || new Date(b.publishedAt) - new Date(a.publishedAt));
+  } else {
+    enriched.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+  }
+
+  return c.json({ total: enriched.length, stories: enriched.slice(0, limit) });
+});
+
+app.get('/api/stories/:idOrSlug', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const key = c.req.param('idOrSlug');
+  const supabase = getSupabase(c.env);
+  const db = await loadSnapshot(supabase);
+  const story = db.stories.find((s) => s.id === key || s.slug === key);
+
+  if (!story || (story.status === 'draft' && story.author_id !== viewerId)) {
+    return c.json({ error: 'Story not found.' }, 404);
+  }
+
+  if (story.status === 'published') {
+    story.views_count = (story.views_count || 0) + 1;
+    await supabase.from('stories').update({ views_count: story.views_count }).eq('id', story.id);
+  }
+
+  const enriched = enrichStory(db, story, viewerId);
+  const moreFromAuthor = db.stories
+    .filter((s) => s.author_id === story.author_id && s.id !== story.id && s.status === 'published')
+    .sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at))
+    .slice(0, 3)
+    .map((s) => enrichStory(db, s, viewerId));
+
+  return c.json({ story: enriched, moreFromAuthor });
+});
+
+app.post('/api/stories', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = storyInputSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+
+  const { title, description, content, categorySlug, tags, status } = parsed.data;
+  const supabase = getSupabase(c.env);
+  const cleanContent = sanitizeText(content, 100000);
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const story = {
+    id,
+    slug: slugify(title),
+    author_id: user.id,
+    title: sanitizeText(title, 140),
+    description: sanitizeText(description, 320),
+    content: cleanContent,
+    category_slug: categorySlug,
+    status,
+    reading_time: calculateReadingTime(cleanContent),
+    views_count: 0,
+    cover_tone: pickCoverTone(categorySlug),
+    published_at: status === 'published' ? now : null,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const { error: insertErr } = await supabase.from('stories').insert(story);
+  if (insertErr) return c.json({ error: insertErr.message }, 400);
+
+  const uniqueTags = [...new Set(tags.map(normalizeTag).filter(Boolean))].slice(0, 8);
+  if (uniqueTags.length > 0) {
+    await supabase.from('story_tags').upsert(
+      uniqueTags.map((tag) => ({ story_id: id, tag })),
+      { onConflict: 'story_id,tag' }
+    );
+  }
+
+  const db = await loadSnapshot(supabase);
+  return c.json({ story: enrichStory(db, story, user.id) }, 201);
+});
+
+app.put('/api/stories/:id', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase.from('stories').select('*').eq('id', id).maybeSingle();
+  if (!existing) return c.json({ error: 'Story not found.' }, 404);
+  if (existing.author_id !== user.id) return c.json({ error: 'You can only edit your own stories.' }, 403);
+
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = storyInputSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+
+  const { title, description, content, categorySlug, tags, status } = parsed.data;
+  const cleanContent = sanitizeText(content, 100000);
+  const now = new Date().toISOString();
+  const updates = {
+    title: sanitizeText(title, 140),
+    description: sanitizeText(description, 320),
+    content: cleanContent,
+    category_slug: categorySlug,
+    reading_time: calculateReadingTime(cleanContent),
+    cover_tone: pickCoverTone(categorySlug),
+    status,
+    published_at: status === 'published' && !existing.published_at ? now : existing.published_at,
+    updated_at: now,
+  };
+
+  const { error: updErr } = await supabase.from('stories').update(updates).eq('id', id);
+  if (updErr) return c.json({ error: updErr.message }, 400);
+
+  await supabase.from('story_tags').delete().eq('story_id', id);
+  const uniqueTags = [...new Set(tags.map(normalizeTag).filter(Boolean))].slice(0, 8);
+  if (uniqueTags.length > 0) {
+    await supabase.from('story_tags').insert(uniqueTags.map((tag) => ({ story_id: id, tag })));
+  }
+
+  const db = await loadSnapshot(supabase);
+  return c.json({ story: enrichStory(db, { ...existing, ...updates }, user.id) });
+});
+
+app.delete('/api/stories/:id', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase.from('stories').select('id, author_id').eq('id', id).maybeSingle();
+  if (!existing) return c.json({ error: 'Story not found.' }, 404);
+  if (existing.author_id !== user.id) return c.json({ error: 'You can only delete your own stories.' }, 403);
+
+  await supabase.from('stories').delete().eq('id', id);
+  return c.json({ message: 'Story deleted successfully.' });
+});
+
+app.post('/api/stories/:id/like', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const storyId = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase
+    .from('likes')
+    .select('id')
+    .eq('user_id', user.id)
+    .eq('story_id', storyId)
+    .maybeSingle();
+
+  let liked;
+  if (existing) {
+    await supabase.from('likes').delete().eq('user_id', user.id).eq('story_id', storyId);
+    liked = false;
+  } else {
+    await supabase.from('likes').insert({ user_id: user.id, story_id: storyId });
+    liked = true;
+  }
+
+  const { count } = await supabase
+    .from('likes')
+    .select('*', { count: 'exact', head: true })
+    .eq('story_id', storyId);
+
+  return c.json({ liked, likesCount: count || 0 });
+});
+
+app.post('/api/stories/:id/bookmark', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const storyId = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase
+    .from('bookmarks')
+    .select('id')
+    .eq('user_id', user.id)
+    .eq('story_id', storyId)
+    .maybeSingle();
+
+  let bookmarked;
+  if (existing) {
+    await supabase.from('bookmarks').delete().eq('user_id', user.id).eq('story_id', storyId);
+    bookmarked = false;
+  } else {
+    await supabase.from('bookmarks').insert({ user_id: user.id, story_id: storyId });
+    bookmarked = true;
+  }
+  return c.json({ bookmarked });
+});
+
+// ============================================================
+// COMMENTS
+// ============================================================
+app.get('/api/comments/story/:storyId', async (c) => {
+  const storyId = c.req.param('storyId');
+  const supabase = getSupabase(c.env);
+  const [commentsRes, usersRes] = await Promise.all([
+    supabase.from('comments').select('*').eq('story_id', storyId).order('created_at', { ascending: true }),
+    supabase.from('users').select('id, username, display_name, avatar_url, bio, provider, likes_public, bookmarks_public, created_at'),
+  ]);
+  const raw = commentsRes.data || [];
+  const usersMap = new Map((usersRes.data || []).map((u) => [u.id, u]));
+  const map = new Map();
+  const roots = [];
+
+  for (const cm of raw) {
+    map.set(cm.id, {
+      id: cm.id,
+      storyId: cm.story_id,
+      parentId: cm.parent_id,
+      body: cm.body,
+      author: publicUser(usersMap.get(cm.author_id)),
+      createdAt: cm.created_at,
+      updatedAt: cm.updated_at,
+      replies: [],
+    });
+  }
+  for (const cm of raw) {
+    const formatted = map.get(cm.id);
+    if (cm.parent_id && map.has(cm.parent_id)) map.get(cm.parent_id).replies.push(formatted);
+    else roots.push(formatted);
+  }
+  return c.json({ total: raw.length, comments: roots });
+});
+
+app.post('/api/comments/story/:storyId', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const storyId = c.req.param('storyId');
+  const body = await c.req.json().catch(() => ({}));
+  const text = sanitizeText(body?.body || '', 1500);
+  if (!text) return c.json({ error: 'Write a comment before posting.' }, 400);
+
+  const supabase = getSupabase(c.env);
+  const now = new Date().toISOString();
+  const comment = {
+    id: crypto.randomUUID(),
+    story_id: storyId,
+    author_id: user.id,
+    parent_id: body?.parentId || null,
+    body: text,
+    created_at: now,
+    updated_at: now,
+  };
+  const { error: insErr } = await supabase.from('comments').insert(comment);
+  if (insErr) return c.json({ error: insErr.message }, 400);
+
+  const { count } = await supabase
+    .from('comments')
+    .select('*', { count: 'exact', head: true })
+    .eq('story_id', storyId);
+
+  return c.json(
+    {
+      comment: {
+        id: comment.id,
+        storyId: comment.story_id,
+        parentId: comment.parent_id,
+        body: comment.body,
+        author: publicUser(user),
+        createdAt: comment.created_at,
+        updatedAt: comment.updated_at,
+        replies: [],
+      },
+      total: count || 0,
+    },
+    201
+  );
+});
+
+app.delete('/api/comments/:id', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const id = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  const { data: target } = await supabase.from('comments').select('id, author_id, story_id').eq('id', id).maybeSingle();
+  if (!target) return c.json({ error: 'Comment not found.' }, 404);
+  if (target.author_id !== user.id) return c.json({ error: 'You can only delete your own comments.' }, 403);
+
+  await supabase.from('comments').delete().eq('id', id);
+  const { count } = await supabase
+    .from('comments')
+    .select('*', { count: 'exact', head: true })
+    .eq('story_id', target.story_id);
+
+  return c.json({ message: 'Comment deleted.', total: count || 0 });
+});
+
+// ============================================================
+// USERS
+// ============================================================
+app.get('/api/users/writers', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const rawQ = String(c.req.query('q') || '').trim().toLowerCase().replace(/^@/, '');
+  const db = await loadSnapshot(getSupabase(c.env));
+
+  let users = db.users;
+  if (rawQ) {
+    users = users.filter((u) =>
+      `${u.username} ${u.display_name} ${u.bio || ''}`.toLowerCase().includes(rawQ)
+    );
+  }
+  const writers = users
+    .map((u) => enrichWriter(db, u, viewerId))
+    .sort((a, b) => {
+      if (rawQ) {
+        const ae = a.username.toLowerCase() === rawQ ? 1 : 0;
+        const be = b.username.toLowerCase() === rawQ ? 1 : 0;
+        if (ae !== be) return be - ae;
+        const as = a.username.toLowerCase().startsWith(rawQ) || a.displayName.toLowerCase().startsWith(rawQ) ? 1 : 0;
+        const bs = b.username.toLowerCase().startsWith(rawQ) || b.displayName.toLowerCase().startsWith(rawQ) ? 1 : 0;
+        if (as !== bs) return bs - as;
+      }
+      return b.followersCount * 3 + b.totalLikes - (a.followersCount * 3 + a.totalLikes);
+    });
+  return c.json({ writers });
+});
+
+app.get('/api/users/me/notifications', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const db = await loadSnapshot(getSupabase(c.env));
+  const meId = user.id;
+  const myStories = db.stories.filter((s) => s.author_id === meId);
+  const myStoryMap = new Map(myStories.map((s) => [s.id, s]));
+  const myCommentIds = new Set(db.comments.filter((cm) => cm.author_id === meId).map((cm) => cm.id));
+  const notifications = [];
+
+  for (const like of db.likes) {
+    const story = myStoryMap.get(like.story_id);
+    if (!story || like.user_id === meId) continue;
+    const actor = db.users.find((u) => u.id === like.user_id);
+    if (!actor) continue;
+    notifications.push({
+      id: `like-${like.user_id}-${like.story_id}`,
+      type: 'like',
+      actor: { id: actor.id, username: actor.username, displayName: actor.display_name, avatarUrl: actor.avatar_url || '' },
+      message: 'liked your story',
+      storyTitle: story.title,
+      link: `/story/${story.slug}`,
+      createdAt: like.created_at,
+    });
+  }
+
+  for (const cm of db.comments) {
+    if (cm.author_id === meId) continue;
+    const story = db.stories.find((s) => s.id === cm.story_id);
+    if (!story) continue;
+    const actor = db.users.find((u) => u.id === cm.author_id);
+    if (!actor) continue;
+    const isReply = cm.parent_id && myCommentIds.has(cm.parent_id);
+    const isOnMine = myStoryMap.has(cm.story_id);
+    if (!isReply && !isOnMine) continue;
+    notifications.push({
+      id: `comment-${cm.id}`,
+      type: isReply ? 'reply' : 'comment',
+      actor: { id: actor.id, username: actor.username, displayName: actor.display_name, avatarUrl: actor.avatar_url || '' },
+      message: isReply ? 'replied to your comment on' : 'commented on',
+      storyTitle: story.title,
+      snippet: String(cm.body || '').slice(0, 90),
+      link: `/story/${story.slug}#comments`,
+      createdAt: cm.created_at,
+    });
+  }
+
+  for (const f of db.followers) {
+    if (f.following_id !== meId || f.follower_id === meId) continue;
+    const actor = db.users.find((u) => u.id === f.follower_id);
+    if (!actor) continue;
+    notifications.push({
+      id: `follow-${f.follower_id}`,
+      type: 'follow',
+      actor: { id: actor.id, username: actor.username, displayName: actor.display_name, avatarUrl: actor.avatar_url || '' },
+      message: 'started following you',
+      storyTitle: '',
+      link: `/profile/${actor.username}`,
+      createdAt: f.created_at,
+    });
+  }
+
+  notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return c.json({ notifications: notifications.slice(0, 40) });
+});
+
+app.get('/api/users/me/bookmarks', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+  const db = await loadSnapshot(getSupabase(c.env));
+  const stories = db.bookmarks
+    .filter((b) => b.user_id === user.id)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((b) => db.stories.find((s) => s.id === b.story_id && s.status === 'published'))
+    .filter(Boolean)
+    .map((s) => enrichStory(db, s, user.id));
+  return c.json({ stories });
+});
+
+app.post('/api/users/me/avatar', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const dataUrl = String(body?.dataUrl || '');
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!match) return c.json({ error: 'Only JPG, PNG, or WebP images are allowed.' }, 400);
+
+  const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+  const bytes = base64ToUint8Array(match[2]);
+  if (bytes.byteLength > 2 * 1024 * 1024) {
+    return c.json({ error: 'Compressed image is still larger than 2 MB. Please try another photo.' }, 400);
+  }
+
+  const supabase = getSupabase(c.env);
+  const filePath = `${user.id}/avatar-${Date.now()}.${ext}`;
+  const { error: uploadError } = await supabase.storage
+    .from('avatars')
+    .upload(filePath, bytes, { contentType: mimeType, upsert: true });
+  if (uploadError) return c.json({ error: `Upload failed: ${uploadError.message}` }, 500);
+
+  const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
+  const publicUrl = urlData?.publicUrl || '';
+
+  await supabase
+    .from('users')
+    .update({ avatar_url: publicUrl, updated_at: new Date().toISOString() })
+    .eq('id', user.id);
+
+  user.avatar_url = publicUrl;
+  return c.json({ user: privateUser(user), avatarUrl: publicUrl });
+});
+
+app.delete('/api/users/me/avatar', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const supabase = getSupabase(c.env);
+  const oldUrl = user.avatar_url || '';
+  if (oldUrl.includes('/storage/v1/object/public/avatars/')) {
+    const filePath = oldUrl.split('/storage/v1/object/public/avatars/')[1]?.split('?')[0];
+    if (filePath) await supabase.storage.from('avatars').remove([decodeURIComponent(filePath)]).catch(() => {});
+  }
+
+  await supabase
+    .from('users')
+    .update({ avatar_url: '', updated_at: new Date().toISOString() })
+    .eq('id', user.id);
+
+  user.avatar_url = '';
+  return c.json({ user: privateUser(user) });
+});
+
+app.put('/api/users/me', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const displayName = sanitizeText(body?.displayName || '', 60);
+  const username = String(body?.username || '').trim();
+  const bio = sanitizeText(body?.bio || '', 400);
+  const avatarUrl = String(body?.avatarUrl || '').trim();
+
+  if (!displayName) return c.json({ error: 'Display name is required.' }, 400);
+  if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) {
+    return c.json({ error: 'Username must be 3–24 characters (letters, numbers, underscores).' }, 400);
+  }
+  if (!isValidAvatarUrl(avatarUrl)) {
+    return c.json({ error: 'Avatar URL must start with http:// or https://.' }, 400);
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: conflict } = await supabase
+    .from('users')
+    .select('id')
+    .ilike('username', username)
+    .neq('id', user.id)
+    .maybeSingle();
+  if (conflict) return c.json({ error: 'That username is already taken.' }, 409);
+
+  const updates = {
+    display_name: displayName,
+    username,
+    bio,
+    avatar_url: avatarUrl,
+    ...(typeof body?.likesPublic === 'boolean' ? { likes_public: body.likesPublic } : {}),
+    ...(typeof body?.bookmarksPublic === 'boolean' ? { bookmarks_public: body.bookmarksPublic } : {}),
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error: updErr } = await supabase.from('users').update(updates).eq('id', user.id);
+  if (updErr) return c.json({ error: updErr.message }, 400);
+
+  return c.json({ user: privateUser({ ...user, ...updates }) });
+});
+
+app.get('/api/users/:username/followers', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const db = await loadSnapshot(getSupabase(c.env));
+  const target = db.users.find((u) => u.username.toLowerCase() === c.req.param('username').toLowerCase());
+  if (!target) return c.json({ error: 'Writer not found.' }, 404);
+  const users = db.followers
+    .filter((f) => f.following_id === target.id)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((f) => db.users.find((u) => u.id === f.follower_id))
+    .filter(Boolean)
+    .map((u) => enrichWriter(db, u, viewerId));
+  return c.json({ users });
+});
+
+app.get('/api/users/:username/following', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const db = await loadSnapshot(getSupabase(c.env));
+  const target = db.users.find((u) => u.username.toLowerCase() === c.req.param('username').toLowerCase());
+  if (!target) return c.json({ error: 'Writer not found.' }, 404);
+  const users = db.followers
+    .filter((f) => f.follower_id === target.id)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((f) => db.users.find((u) => u.id === f.following_id))
+    .filter(Boolean)
+    .map((u) => enrichWriter(db, u, viewerId));
+  return c.json({ users });
+});
+
+app.get('/api/users/:username', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const db = await loadSnapshot(getSupabase(c.env));
+  const user = db.users.find((u) => u.username.toLowerCase() === c.req.param('username').toLowerCase());
+  if (!user) return c.json({ error: 'Writer not found.' }, 404);
+
+  const isOwner = viewerId === user.id;
+  const profile = enrichWriter(db, user, viewerId);
+  const publishedStories = db.stories
+    .filter((s) => s.author_id === user.id && s.status === 'published')
+    .sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at))
+    .map((s) => enrichStory(db, s, viewerId));
+  const drafts = isOwner
+    ? db.stories
+        .filter((s) => s.author_id === user.id && s.status === 'draft')
+        .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+        .map((s) => enrichStory(db, s, viewerId))
+    : [];
+  const canSeeLikes = isOwner || Boolean(user.likes_public);
+  const likedStories = canSeeLikes
+    ? db.likes
+        .filter((l) => l.user_id === user.id)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .map((l) => db.stories.find((s) => s.id === l.story_id && s.status === 'published'))
+        .filter(Boolean)
+        .map((s) => enrichStory(db, s, viewerId))
+    : [];
+  const canSeeBookmarks = isOwner || Boolean(user.bookmarks_public);
+  const bookmarkedStories = canSeeBookmarks
+    ? db.bookmarks
+        .filter((b) => b.user_id === user.id)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .map((b) => db.stories.find((s) => s.id === b.story_id && s.status === 'published'))
+        .filter(Boolean)
+        .map((s) => enrichStory(db, s, viewerId))
+    : [];
+
+  return c.json({
+    profile,
+    isOwner,
+    publishedStories,
+    drafts,
+    canSeeLikes,
+    likedStories,
+    canSeeBookmarks,
+    bookmarkedStories,
+  });
+});
+
+app.post('/api/users/:username/follow', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const supabase = getSupabase(c.env);
+  const { data: target } = await supabase
+    .from('users')
+    .select('id')
+    .ilike('username', c.req.param('username'))
+    .maybeSingle();
+  if (!target) return c.json({ error: 'Writer not found.' }, 404);
+  if (target.id === user.id) return c.json({ error: 'You cannot follow yourself.' }, 400);
+
+  const { data: existing } = await supabase
+    .from('followers')
+    .select('id')
+    .eq('follower_id', user.id)
+    .eq('following_id', target.id)
+    .maybeSingle();
+
+  let following;
+  if (existing) {
+    await supabase.from('followers').delete().eq('follower_id', user.id).eq('following_id', target.id);
+    following = false;
+  } else {
+    await supabase.from('followers').insert({ follower_id: user.id, following_id: target.id });
+    following = true;
+  }
+
+  const { count } = await supabase
+    .from('followers')
+    .select('*', { count: 'exact', head: true })
+    .eq('following_id', target.id);
+
+  return c.json({ following, followersCount: count || 0 });
+});
+
+app.notFound((c) => c.json({ error: `Route not found: ${c.req.method} ${c.req.path}` }, 404));
+app.onError((err, c) => {
+  console.error('[Worker Error]', err);
+  return c.json({ error: 'Something went wrong on the server. Please try again.' }, 500);
+});
+
+export default app;

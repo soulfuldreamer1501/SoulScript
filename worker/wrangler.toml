@@ -1,0 +1,13 @@
+name = "soulscript-api"
+main = "src/index.js"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+CLIENT_URL = "https://writeasyougo.vercel.app"
+JWT_EXPIRES_IN = "7d"
+
+# Set these secrets via `wrangler secret put` (NEVER commit secret values here):
+#   wrangler secret put JWT_SECRET
+#   wrangler secret put SUPABASE_URL
+#   wrangler secret put SUPABASE_SERVICE_ROLE_KEY
