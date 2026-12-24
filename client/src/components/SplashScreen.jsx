@@ -2,14 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { checkServerHealth } from '../lib/api';
 
 const WAKE_RETRY_MS = 3000;
-const EXTENDED_WAIT_ATTEMPTS = 12; // ~36–60s before showing the friendly retry note
-
-const STATUS_MESSAGES = [
-  'Initializing application...',
-  'Connecting to server...',
-  'Waking up server...',
-  'Establishing connection...',
-];
+const EXTENDED_WAIT_ATTEMPTS = 12; // ~36–60s before showing the quiet retry button
 
 /**
  * Hand-tuned continuous cubic-bezier cursive strokes for "SoulScript"
@@ -90,7 +83,6 @@ export default function SplashScreen({ onFinish }) {
   const [serverReady, setServerReady] = useState(false);
   const [animReady, setAnimReady] = useState(false);
   const [attempts, setAttempts] = useState(0);
-  const [statusMessage, setStatusMessage] = useState(STATUS_MESSAGES[0]);
   const [showExtendedNotice, setShowExtendedNotice] = useState(false);
 
   const doneRef = useRef(false);
@@ -101,21 +93,10 @@ export default function SplashScreen({ onFinish }) {
   const runHealthCheck = useCallback(async (attemptIndex) => {
     if (!mountedRef.current || doneRef.current) return;
 
-    if (attemptIndex === 0) {
-      setStatusMessage('Initializing application...');
-    } else if (attemptIndex === 1) {
-      setStatusMessage('Connecting to server...');
-    } else if (attemptIndex % 2 === 0) {
-      setStatusMessage('Waking up server...');
-    } else {
-      setStatusMessage('Establishing connection...');
-    }
-
     const online = await checkServerHealth({ timeoutMs: 8000 });
     if (!mountedRef.current || doneRef.current) return;
 
     if (online) {
-      setStatusMessage('Server connected!');
       setShowExtendedNotice(false);
       setServerReady(true);
       return;
@@ -152,7 +133,6 @@ export default function SplashScreen({ onFinish }) {
       retryTimerRef.current = null;
     }
     setShowExtendedNotice(false);
-    setStatusMessage('Connecting to server...');
     runHealthCheck(attempts + 1);
   };
 
@@ -509,41 +489,18 @@ export default function SplashScreen({ onFinish }) {
           Where stories find their readers
         </p>
 
-        {/* Automatic Server Wake-Up Status & Loading Indicator */}
-        <div
-          className="mt-8 flex flex-col items-center gap-3 min-h-[56px]"
-          aria-live="polite"
-        >
-          <div className="flex items-center gap-2.5 text-xs font-medium tracking-wide text-muted">
-            {!serverReady ? (
-              <span className="inline-flex items-center gap-1" aria-hidden="true">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-                <span className="h-1.5 w-1.5 rounded-full bg-accent/70 animate-pulse [animation-delay:180ms]" />
-                <span className="h-1.5 w-1.5 rounded-full bg-accent/40 animate-pulse [animation-delay:360ms]" />
-              </span>
-            ) : (
-              <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
-            )}
-            <span className={serverReady ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted'}>
-              {statusMessage}
-            </span>
+        {/* Only show a quiet retry button if the server takes unusually long */}
+        {showExtendedNotice && !serverReady && (
+          <div className="mt-6 animate-fade-up flex flex-col items-center gap-2 text-center max-w-xs">
+            <button
+              type="button"
+              onClick={handleManualRetry}
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent transition-colors"
+            >
+              Retry
+            </button>
           </div>
-
-          {showExtendedNotice && !serverReady && (
-            <div className="animate-fade-up flex flex-col items-center gap-2 text-center max-w-xs">
-              <p className="text-[11px] text-muted/90 leading-relaxed">
-                The server is taking a little longer than usual to wake up. We’re still trying automatically.
-              </p>
-              <button
-                type="button"
-                onClick={handleManualRetry}
-                className="rounded-full border border-line bg-surface px-4 py-1.5 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent transition-colors"
-              >
-                Retry now
-              </button>
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );
