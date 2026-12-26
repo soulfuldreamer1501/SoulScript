@@ -134,10 +134,35 @@ app.post('/api/auth/signup', async (c) => {
     .maybeSingle();
   if (existingEmail) return c.json({ error: 'An account with that email already exists.' }, 409);
 
+  const primaryClientUrl = String(c.env.CLIENT_URL || 'https://writeasyougo.vercel.app')
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+  const redirectUrl = `${primaryClientUrl}/verify-email`;
+
+  // Use Supabase Auth signUp so Supabase sends a real confirmation email link
+  const { data: authData, error: authErr } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: redirectUrl,
+      data: {
+        username,
+        display_name: displayName || username,
+        provider: 'local',
+      },
+    },
+  });
+
+  if (authErr) {
+    return c.json({ error: authErr.message || 'Could not create account.' }, 400);
+  }
+
+  const userId = authData?.user?.id || crypto.randomUUID();
   const passwordHash = await bcrypt.hash(password, 10);
   const now = new Date().toISOString();
   const newUser = {
-    id: crypto.randomUUID(),
+    id: userId,
     username,
     email,
     password_hash: passwordHash,
@@ -154,26 +179,75 @@ app.post('/api/auth/signup', async (c) => {
   const { error } = await supabase.from('users').insert(newUser);
   if (error) return c.json({ error: error.message }, 500);
 
-  // Also register the manual signup user in Supabase Authentication → Users
-  // so every user (Google + manual) appears in the Supabase Auth dashboard.
-  await supabase.auth.admin
-    .createUser({
-      id: newUser.id,
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: {
-        username,
-        display_name: newUser.display_name,
-        provider: 'local',
-      },
-    })
-    .catch((authErr) => {
-      console.warn('[Supabase Auth mirror skipped]', authErr?.message || authErr);
-    });
+  // If Supabase auto-confirmed the email (email confirmations disabled in dashboard), sign in directly
+  if (authData?.user?.email_confirmed_at) {
+    const token = await signJwt(newUser, c.env);
+    return c.json({ token, user: privateUser(newUser), requiresEmailConfirmation: false }, 201);
+  }
 
-  const token = await signJwt(newUser, c.env);
-  return c.json({ token, user: privateUser(newUser) }, 201);
+  return c.json(
+    {
+      requiresEmailConfirmation: true,
+      email,
+      message: 'We sent a confirmation link to your email. Please verify to continue to your dashboard.',
+    },
+    201
+  );
+});
+
+app.post('/api/auth/verify-email', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const accessToken = String(body?.accessToken || '').trim();
+  if (!accessToken || accessToken.length < 10) {
+    return c.json({ error: 'Verification token is missing or invalid.' }, 400);
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: authData, error: authErr } = await supabase.auth.getUser(accessToken);
+  if (authErr || !authData?.user?.email) {
+    return c.json({ error: 'This confirmation link is invalid or expired.' }, 401);
+  }
+
+  if (!authData.user.email_confirmed_at) {
+    return c.json({ error: 'Email is not confirmed yet.' }, 403);
+  }
+
+  const { data: user } = await supabase
+    .from('users')
+    .select('*')
+    .ilike('email', authData.user.email)
+    .maybeSingle();
+
+  if (!user) {
+    return c.json({ error: 'Account record not found. Please sign up again.' }, 404);
+  }
+
+  const token = await signJwt(user, c.env);
+  return c.json({ token, user: privateUser(user) });
+});
+
+app.post('/api/auth/resend-confirmation', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = String(body?.email || '').trim().toLowerCase();
+  if (!email.includes('@')) return c.json({ error: 'Enter a valid email address.' }, 400);
+
+  const primaryClientUrl = String(c.env.CLIENT_URL || 'https://writeasyougo.vercel.app')
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+
+  const supabase = getSupabase(c.env);
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: `${primaryClientUrl}/verify-email` },
+  });
+
+  if (error) {
+    return c.json({ error: error.message || 'Could not resend confirmation email.' }, 400);
+  }
+
+  return c.json({ message: 'Confirmation email sent! Please check your inbox and spam folder.' });
 });
 
 app.post('/api/auth/login', async (c) => {
@@ -195,6 +269,21 @@ app.post('/api/auth/login', async (c) => {
   }
   const matches = await bcrypt.compare(password, user.password_hash);
   if (!matches) return c.json({ error: 'Invalid username/email or password.' }, 401);
+
+  // Enforce email verification for manual sign-ups registered in Supabase Auth
+  if (user.provider === 'local') {
+    const { data: authUserRes } = await supabase.auth.admin.getUserById(user.id).catch(() => ({ data: null }));
+    if (authUserRes?.user && !authUserRes.user.email_confirmed_at) {
+      return c.json(
+        {
+          error: 'Please confirm your email address before signing in.',
+          requiresEmailConfirmation: true,
+          email: user.email,
+        },
+        403
+      );
+    }
+  }
 
   const token = await signJwt(user, c.env);
   return c.json({ token, user: privateUser(user) });

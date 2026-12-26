@@ -19,6 +19,7 @@ import ProfilePage from './pages/ProfilePage';
 import BookmarksPage from './pages/BookmarksPage';
 import DashboardPage from './pages/DashboardPage';
 import AuthPage from './pages/AuthPage';
+import VerifyEmailPage from './pages/VerifyEmailPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 function OAuthRedirectWatcher() {
@@ -66,6 +67,7 @@ export default function App() {
                   <Route path="/story/:slug" element={<StoryReadPage />} />
                   <Route path="/profile/:username" element={<ProfilePage />} />
                   <Route path="/auth" element={<AuthPage />} />
+                  <Route path="/verify-email" element={<VerifyEmailPage />} />
                   <Route
                     path="/dashboard"
                     element={

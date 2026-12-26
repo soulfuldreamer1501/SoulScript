@@ -36,6 +36,12 @@ export default function AuthPage() {
       showToast(`Welcome back, ${user.displayName}!`, 'success');
       navigate(searchParams.get('next') || '/dashboard', { replace: true });
     } catch (err) {
+      if (err?.data?.requiresEmailConfirmation) {
+        const targetEmail = err.data.email || identifier.trim();
+        showToast('Please confirm your email first.', 'info');
+        navigate(`/verify-email?email=${encodeURIComponent(targetEmail)}`, { replace: true });
+        return;
+      }
       showToast(err.message, 'error');
     } finally {
       setSubmitting(false);
@@ -46,13 +52,20 @@ export default function AuthPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const user = await signup({
+      const result = await signup({
         username: username.trim(),
         displayName: displayName.trim() || username.trim(),
         email: email.trim(),
         password,
       });
-      showToast(`Welcome to SoulScript, @${user.username}!`, 'success');
+      if (result?.requiresEmailConfirmation) {
+        showToast('Check your email to confirm your account!', 'success');
+        navigate(`/verify-email?email=${encodeURIComponent(result.email || email.trim())}`, {
+          replace: true,
+        });
+        return;
+      }
+      showToast(`Welcome to SoulScript, @${result.username}!`, 'success');
       navigate(searchParams.get('next') || '/dashboard', { replace: true });
     } catch (err) {
       showToast(err.message, 'error');

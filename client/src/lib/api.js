@@ -102,6 +102,8 @@ async function request(path, options = {}) {
 export const api = {
   // Auth
   signup: (body) => request('/auth/signup', { method: 'POST', body: JSON.stringify(body) }),
+  verifyEmail: (accessToken) => request('/auth/verify-email', { method: 'POST', body: JSON.stringify({ accessToken }) }),
+  resendConfirmation: (email) => request('/auth/resend-confirmation', { method: 'POST', body: JSON.stringify({ email }) }),
   login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   googleAuth: (body) => request('/auth/google', { method: 'POST', body: JSON.stringify(body || {}) }),
   forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),

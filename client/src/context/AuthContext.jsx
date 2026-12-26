@@ -158,6 +158,9 @@ export function AuthProvider({ children }) {
 
   const signup = async (payload) => {
     const data = await api.signup(payload);
+    if (data.requiresEmailConfirmation) {
+      return { requiresEmailConfirmation: true, email: data.email, message: data.message };
+    }
     setToken(data.token);
     setUser(data.user);
     return data.user;
