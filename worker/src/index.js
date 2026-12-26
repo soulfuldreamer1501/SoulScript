@@ -763,7 +763,7 @@ app.get('/api/categories', async (c) => {
 const storyInputSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(140),
   description: z.string().trim().max(320).optional().default(''),
-  content: z.string().trim().min(10, 'Write at least a few words for your story.').max(100000),
+  content: z.string().trim().min(10, 'Write at least a few words for your story.'),
   categorySlug: z.string().trim().min(1, 'Please choose a category.'),
   tags: z.array(z.string()).max(8).optional().default([]),
   status: z.enum(['draft', 'published']).optional().default('draft'),
@@ -932,7 +932,7 @@ app.post('/api/stories', async (c) => {
   }
 
   const supabase = getSupabase(c.env);
-  const cleanContent = sanitizeText(content, 100000);
+  const cleanContent = sanitizeText(content);
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const story = {
@@ -990,7 +990,7 @@ app.put('/api/stories/:id', async (c) => {
     return c.json({ error: modCheck.message, moderated: true }, 400);
   }
 
-  const cleanContent = sanitizeText(content, 100000);
+  const cleanContent = sanitizeText(content);
   const now = new Date().toISOString();
   const updates = {
     title: sanitizeText(title, 140),

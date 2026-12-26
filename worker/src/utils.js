@@ -55,8 +55,9 @@ export function normalizeTag(tag = '') {
     .slice(0, 32);
 }
 
-export function sanitizeText(value = '', maxLen = 50000) {
-  return String(value).replace(/\0/g, '').trim().slice(0, maxLen);
+export function sanitizeText(value = '', maxLen = null) {
+  const cleaned = String(value).replace(/\0/g, '').trim();
+  return typeof maxLen === 'number' && Number.isFinite(maxLen) ? cleaned.slice(0, maxLen) : cleaned;
 }
 
 export function pickCoverTone(categorySlug = '') {

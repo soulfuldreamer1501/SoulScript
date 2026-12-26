@@ -16,7 +16,7 @@ const router = Router();
 const storyInputSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(140),
   description: z.string().trim().max(320).optional().default(''),
-  content: z.string().trim().min(10, 'Write at least a few words for your story.').max(100000),
+  content: z.string().trim().min(10, 'Write at least a few words for your story.'),
   categorySlug: z.string().trim().min(1, 'Please choose a category.'),
   tags: z.array(z.string()).max(8, 'You can add up to 8 tags.').optional().default([]),
   status: z.enum(['draft', 'published']).optional().default('draft'),
@@ -204,7 +204,7 @@ router.post('/', requireAuth, (req, res) => {
 
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  const cleanContent = sanitizeText(content, 100000);
+  const cleanContent = sanitizeText(content);
   const story = {
     id,
     slug: slugify(title),
@@ -253,7 +253,7 @@ router.put('/:id', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Selected category does not exist.' });
   }
 
-  const cleanContent = sanitizeText(content, 100000);
+  const cleanContent = sanitizeText(content);
   const now = new Date().toISOString();
   story.title = sanitizeText(title, 140);
   story.description = sanitizeText(description, 320);
