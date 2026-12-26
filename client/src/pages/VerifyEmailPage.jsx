@@ -71,15 +71,10 @@ export default function VerifyEmailPage() {
       }
     };
 
-    const hasParams =
-      window.location.hash.includes('access_token=') ||
-      window.location.search.includes('code=') ||
-      window.location.hash.includes('type=signup');
-
-    if (!hasParams) return;
-
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token) {
+    // Always listen to Supabase auth state on /verify-email because createClient()
+    // may consume #access_token= or ?code= from the URL BEFORE this effect runs.
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') && session?.access_token) {
         completeFromEmailLink(session.access_token);
       }
     });

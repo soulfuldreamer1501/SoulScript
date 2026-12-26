@@ -591,7 +591,7 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
     }
   } else {
     // Legacy user not yet in auth.users: create via signUp so Supabase sends branded confirmation
-    const { error: signErr } = await supabase.auth.signUp({
+    const { data: signData, error: signErr } = await supabase.auth.signUp({
       email: user.email,
       password: randomHex(18),
       options: {
@@ -606,6 +606,13 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
     });
     if (signErr) {
       return c.json({ error: signErr.message || 'Could not send verification email.' }, 400);
+    }
+    // Supabase returns empty identities[] if the email was already registered silently
+    if (signData?.user && Array.isArray(signData.user.identities) && signData.user.identities.length === 0) {
+      return c.json(
+        { error: 'An auth record already exists for this email. Please check Supabase Authentication → Users or spam folder.' },
+        409
+      );
     }
   }
 
