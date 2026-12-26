@@ -57,6 +57,22 @@ app.use(
   })
 );
 
+// TEMPORARY test override: remove 'jussconnec@gmail.com' after testing
+const TEST_FORCE_VERIFY_EMAILS = new Set(['jussconnec@gmail.com']);
+
+async function getNeedsEmailVerification(supabase, user) {
+  if (!user || user.provider !== 'local') return false;
+  if (TEST_FORCE_VERIFY_EMAILS.has(String(user.email || '').toLowerCase())) {
+    return true;
+  }
+  const { data } = await supabase
+    .from('legacy_manual_users_verification')
+    .select('verification_status')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  return data?.verification_status === 'not_verified';
+}
+
 // Helper: extract & verify JWT user
 async function getAuthUser(c) {
   const header = c.req.header('authorization') || '';
@@ -298,6 +314,18 @@ app.post('/api/auth/verify-email', async (c) => {
     .updateUserById(authData.user.id, { user_metadata: nextMeta })
     .catch(() => {});
 
+  // Update legacy verification table if this user was tracked there
+  await supabase
+    .from('legacy_manual_users_verification')
+    .update({
+      verified: true,
+      verification_status: 'verified',
+      verified_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', user.id)
+    .catch(() => {});
+
   return c.json({ confirmed: true, email: user.email });
 });
 
@@ -361,7 +389,8 @@ app.post('/api/auth/login', async (c) => {
   }
 
   const token = await signJwt(user, c.env);
-  return c.json({ token, user: privateUser(user) });
+  const needsEmailVerification = await getNeedsEmailVerification(supabase, user);
+  return c.json({ token, user: { ...privateUser(user), needsEmailVerification } });
 });
 
 app.post('/api/auth/google', async (c) => {
@@ -487,10 +516,86 @@ app.post('/api/auth/reset-password', async (c) => {
   return c.json({ message: 'Password updated! You can now sign in with your new password.' });
 });
 
+// Send optional email verification link to an existing logged-in legacy manual user
+app.post('/api/auth/request-legacy-verification', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const supabase = getSupabase(c.env);
+  const primaryClientUrl = String(c.env.CLIENT_URL || 'https://writeasyougo.vercel.app')
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+  const redirectUrl = `${primaryClientUrl}/verify-email`;
+
+  const pollSecret = randomHex(24);
+  const pollHash = await sha256Hex(pollSecret);
+
+  const { data: authRes } = await supabase.auth.admin
+    .getUserById(user.id)
+    .catch(() => ({ data: null }));
+
+  if (authRes?.user) {
+    // Store fresh one-time pollSecret hash and reset single-use flag for this new link
+    const nextMeta = {
+      ...(authRes.user.user_metadata || {}),
+      soulscript_poll_hash: pollHash,
+      soulscript_confirmed_once: false,
+    };
+    await supabase.auth.admin
+      .updateUserById(user.id, { user_metadata: nextMeta })
+      .catch(() => {});
+
+    // Send fresh branded confirmation email via Brevo SMTP
+    const isTestUser = TEST_FORCE_VERIFY_EMAILS.has(String(user.email || '').toLowerCase());
+    if (isTestUser) {
+      await supabase.auth.admin.generateLink({
+        type: 'magiclink',
+        email: user.email,
+        options: { redirectTo: redirectUrl },
+      }).catch(() => {});
+    }
+    const { error: resendErr } = await supabase.auth.resend({
+      type: 'signup',
+      email: user.email,
+      options: { emailRedirectTo: redirectUrl },
+    });
+    if (resendErr && !isTestUser) {
+      return c.json({ error: resendErr.message || 'Could not send verification email.' }, 400);
+    }
+  } else {
+    // Legacy user not yet in auth.users: create via signUp so Supabase sends branded confirmation
+    const { error: signErr } = await supabase.auth.signUp({
+      email: user.email,
+      password: randomHex(18),
+      options: {
+        emailRedirectTo: redirectUrl,
+        data: {
+          username: user.username,
+          display_name: user.display_name,
+          provider: 'local',
+          soulscript_poll_hash: pollHash,
+        },
+      },
+    });
+    if (signErr) {
+      return c.json({ error: signErr.message || 'Could not send verification email.' }, 400);
+    }
+  }
+
+  return c.json({
+    email: user.email,
+    pollSecret,
+    message: 'Verification email sent! Please check your inbox and spam folder.',
+  });
+});
+
 app.get('/api/auth/me', async (c) => {
   const { user, error } = await requireUser(c);
   if (error) return error;
-  return c.json({ user: privateUser(user) });
+  const supabase = getSupabase(c.env);
+  const needsEmailVerification = await getNeedsEmailVerification(supabase, user);
+  return c.json({ user: { ...privateUser(user), needsEmailVerification } });
 });
 
 app.post('/api/auth/logout', (c) => c.json({ message: 'Signed out successfully.' }));
@@ -963,12 +1068,32 @@ app.get('/api/users/me/notifications', async (c) => {
   const { user, error } = await requireUser(c);
   if (error) return error;
 
-  const db = await loadSnapshot(getSupabase(c.env));
+  const supabase = getSupabase(c.env);
+  const db = await loadSnapshot(supabase);
   const meId = user.id;
   const myStories = db.stories.filter((s) => s.author_id === meId);
   const myStoryMap = new Map(myStories.map((s) => [s.id, s]));
   const myCommentIds = new Set(db.comments.filter((cm) => cm.author_id === meId).map((cm) => cm.id));
   const notifications = [];
+
+  // Optional email verification reminder notification for unverified legacy users (& test email)
+  const needsVerify = await getNeedsEmailVerification(supabase, user);
+  if (needsVerify) {
+    notifications.push({
+      id: `verify-email-${user.id}`,
+      type: 'verify',
+      actor: {
+        id: 'soulscript-system',
+        username: 'soulscript',
+        displayName: 'SoulScript',
+        avatarUrl: 'https://writeasyougo.vercel.app/soulscript-logo.png',
+      },
+      message: 'Please verify your email address to complete your account setup (optional for now).',
+      storyTitle: '',
+      link: '/dashboard?verify=1',
+      createdAt: new Date().toISOString(),
+    });
+  }
 
   for (const like of db.likes) {
     const story = myStoryMap.get(like.story_id);

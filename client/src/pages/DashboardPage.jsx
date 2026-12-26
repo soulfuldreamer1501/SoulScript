@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   PenLine,
   BookOpen,
@@ -11,6 +11,8 @@ import {
   Sparkles,
   ArrowRight,
   Clock,
+  Mail,
+  X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -23,12 +25,16 @@ import { formatDate } from '../lib/utils';
 export default function DashboardPage() {
   const { user, updateUser } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [published, setPublished] = useState([]);
   const [drafts, setDrafts] = useState([]);
   const [bookmarks, setBookmarks] = useState([]);
   const [stats, setStats] = useState({ followersCount: 0, followingCount: 0, totalLikes: 0 });
   const [loading, setLoading] = useState(true);
+  const [showVerifyPopup, setShowVerifyPopup] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
 
   // Quick name / handle form
   const [displayName, setDisplayName] = useState(user?.displayName || '');
@@ -67,6 +73,43 @@ export default function DashboardPage() {
     setBio(user?.bio || '');
     loadDashboard();
   }, [user?.displayName, user?.username, user?.bio, loadDashboard]);
+
+  // Show optional verification pop-up for unverified legacy users (unless skipped this session)
+  useEffect(() => {
+    if (!user?.id || !user?.needsEmailVerification) {
+      setShowVerifyPopup(false);
+      return;
+    }
+    const forceOpen = searchParams.get('verify') === '1';
+    const skippedKey = `soulscript_skip_verify_${user.id}`;
+    if (forceOpen || sessionStorage.getItem(skippedKey) !== '1') {
+      setShowVerifyPopup(true);
+    }
+  }, [user?.id, user?.needsEmailVerification, searchParams]);
+
+  const handleSkipVerify = () => {
+    if (user?.id) {
+      sessionStorage.setItem(`soulscript_skip_verify_${user.id}`, '1');
+    }
+    setShowVerifyPopup(false);
+  };
+
+  const handleStartVerify = async () => {
+    setSendingVerify(true);
+    try {
+      const res = await api.requestLegacyVerification();
+      if (res?.pollSecret) {
+        sessionStorage.setItem('soulscript_verify_poll', res.pollSecret);
+      }
+      setShowVerifyPopup(false);
+      showToast(res?.message || 'Verification email sent!', 'success');
+      navigate(`/verify-email?email=${encodeURIComponent(res?.email || user?.email || '')}`);
+    } catch (err) {
+      showToast(err.message || 'Could not send verification email.', 'error');
+    } finally {
+      setSendingVerify(false);
+    }
+  };
 
   const handleSaveIdentity = async (e) => {
     e.preventDefault();
@@ -383,6 +426,63 @@ export default function DashboardPage() {
         mode={followModal || 'followers'}
         onCountsChanged={loadDashboard}
       />
+
+      {/* Optional Email Verification Pop-Up for Unverified Legacy Manual Users */}
+      {showVerifyPopup && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={handleSkipVerify}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-fade-up w-full max-w-md rounded-3xl border border-line bg-surface p-7 shadow-lift text-center space-y-4 relative"
+          >
+            <button
+              type="button"
+              onClick={handleSkipVerify}
+              aria-label="Skip for now"
+              className="absolute top-4 right-4 rounded-full p-2 text-muted hover:bg-elevated hover:text-ink transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <img
+              src="/soulscript-logo.png"
+              alt="SoulScript"
+              className="mx-auto h-12 w-12 rounded-2xl shadow-sm"
+            />
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent">
+              <Mail className="h-6 w-6" />
+            </div>
+            <h2 className="font-display text-2xl font-semibold text-ink">
+              Verify your email address
+            </h2>
+            <p className="text-sm text-muted leading-relaxed">
+              We noticed <span className="font-semibold text-ink">{user?.email}</span> hasn’t been
+              verified yet. Verifying keeps your SoulScript account secure and makes password
+              recovery easy. You can also skip this for now.
+            </p>
+
+            <div className="pt-2 space-y-2.5">
+              <button
+                type="button"
+                disabled={sendingVerify}
+                onClick={handleStartVerify}
+                className="w-full rounded-full bg-accent py-2.5 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50 transition-colors"
+              >
+                {sendingVerify ? 'Sending link…' : 'Verify my email'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSkipVerify}
+                className="w-full rounded-full border border-line bg-paper py-2.5 text-sm font-medium text-muted hover:text-ink hover:border-muted/50 transition-colors"
+              >
+                Skip for now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

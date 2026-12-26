@@ -108,6 +108,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, pollSecret }),
     }),
+  requestLegacyVerification: () =>
+    request('/auth/request-legacy-verification', { method: 'POST' }),
   resendConfirmation: (email) => request('/auth/resend-confirmation', { method: 'POST', body: JSON.stringify({ email }) }),
   login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   googleAuth: (body) => request('/auth/google', { method: 'POST', body: JSON.stringify(body || {}) }),
