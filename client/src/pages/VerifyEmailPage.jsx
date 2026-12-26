@@ -35,6 +35,8 @@ export default function VerifyEmailPage() {
     const hashParams = new URLSearchParams(hashStr);
     const searchError = searchParams.get('error') || searchParams.get('error_code');
     const hashError = hashParams.get('error') || hashParams.get('error_code');
+    const code = searchParams.get('code');
+    const hashAccessToken = hashParams.get('access_token');
 
     if (searchError || hashError) {
       const desc =
@@ -48,6 +50,7 @@ export default function VerifyEmailPage() {
     }
 
     if (!isSupabaseAuthConfigured || !supabase) return;
+    if (!code && !hashAccessToken) return;
 
     const completeFromEmailLink = async (accessToken) => {
       if (!accessToken || exchangedRef.current) return;
@@ -70,6 +73,23 @@ export default function VerifyEmailPage() {
         }
       }
     };
+
+    if (code) {
+      supabase.auth.exchangeCodeForSession(code).then(({ data, error }) => {
+        if (error) {
+          console.error('[Email confirmation code exchange failed]', error);
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setStatus('used');
+          setErrorMsg(error.message || 'This confirmation link has already been used or is no longer valid.');
+          return;
+        }
+        if (data?.session?.access_token) {
+          completeFromEmailLink(data.session.access_token);
+        }
+      });
+    } else if (hashAccessToken) {
+      completeFromEmailLink(hashAccessToken);
+    }
 
     // Always listen to Supabase auth state on /verify-email because createClient()
     // may consume #access_token= or ?code= from the URL BEFORE this effect runs.

@@ -77,6 +77,23 @@ export function AuthProvider({ children }) {
       }
     });
 
+    const webOAuthCode = window.location.searchParams?.get?.('code') ||
+      new URLSearchParams(window.location.search).get('code');
+    if (
+      window.location.pathname !== '/verify-email' &&
+      webOAuthCode &&
+      sessionStorage.getItem('soulscript_oauth_pending') === '1'
+    ) {
+      supabase.auth.exchangeCodeForSession(webOAuthCode).then(({ data, error }) => {
+        if (error) {
+          console.error('[Google OAuth code exchange failed]', error);
+          sessionStorage.removeItem('soulscript_oauth_pending');
+          return;
+        }
+        if (data?.session) exchangeSession(data.session);
+      });
+    }
+
     supabase.auth.getSession().then(({ data }) => {
       if (data?.session?.access_token) {
         exchangeSession(data.session);

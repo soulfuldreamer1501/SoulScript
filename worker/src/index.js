@@ -62,21 +62,53 @@ async function findAuthUserByEmail(supabase, email) {
   const needle = String(email || '').trim().toLowerCase();
   if (!needle) return null;
   try {
-    const { data } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
-    return (data?.users || []).find((u) => String(u.email || '').toLowerCase() === needle) || null;
-  } catch {
+    for (let page = 1; page <= 100; page += 1) {
+      const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) {
+        console.error('[Auth admin listUsers failed]', { email: needle, page, error });
+        return null;
+      }
+      const match = (data?.users || []).find((u) => String(u.email || '').toLowerCase() === needle);
+      if (match) return match;
+      if (!data?.users || data.users.length < 1000) break;
+    }
+    return null;
+  } catch (err) {
+    console.error('[Auth admin listUsers threw]', { email: needle, err });
     return null;
   }
 }
 
 async function getNeedsEmailVerification(supabase, user) {
   if (!user || user.provider !== 'local') return false;
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('legacy_manual_users_verification')
     .select('verification_status')
     .eq('user_id', user.id)
     .maybeSingle();
-  return data?.verification_status === 'not_verified';
+  if (error) {
+    console.error('[Legacy verification lookup failed]', { userId: user.id, error });
+  }
+  if (!data || data.verification_status !== 'not_verified') return false;
+
+  const authUser = await findAuthUserByEmail(supabase, user.email);
+  if (authUser?.email_confirmed_at) {
+    const verifiedAt = authUser.email_confirmed_at;
+    const { error: markError } = await supabase
+      .from('legacy_manual_users_verification')
+      .update({
+        verified: true,
+        verification_status: 'verified',
+        verified_at: verifiedAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', user.id);
+    if (markError) {
+      console.error('[Legacy verification reconciliation failed]', { userId: user.id, error: markError });
+    }
+    return !markError ? false : true;
+  }
+  return true;
 }
 
 // Helper: extract & verify JWT user
@@ -183,6 +215,7 @@ app.post('/api/auth/signup', async (c) => {
   });
 
   if (authErr) {
+    console.error('[Supabase signup email rejected]', { email, error: authErr });
     return c.json({ error: authErr.message || 'Could not create account.' }, 400);
   }
 
@@ -260,15 +293,22 @@ app.post('/api/auth/check-confirmation', async (c) => {
   // Consume one-time poll hash immediately so it can never be replayed
   const nextMeta = { ...(authUser.user_metadata || {}) };
   delete nextMeta.soulscript_poll_hash;
-  try {
-    await supabase.auth.admin.updateUserById(authUser.id, { user_metadata: nextMeta });
-  } catch {
-    // non-fatal
+  const { error: consumeError } = await supabase.auth.admin.updateUserById(
+    authUser.id,
+    { user_metadata: nextMeta }
+  );
+  if (consumeError) {
+    console.error('[Failed to consume verification poll secret]', {
+      authUserId: authUser.id,
+      email: user.email,
+      error: consumeError,
+    });
+    return c.json({ error: `Email confirmed, but the waiting session could not be finalized: ${consumeError.message}` }, 500);
   }
 
   // Ensure legacy verification table is marked verified too
   try {
-    await supabase
+    const { error: legacyError } = await supabase
       .from('legacy_manual_users_verification')
       .update({
         verified: true,
@@ -277,8 +317,13 @@ app.post('/api/auth/check-confirmation', async (c) => {
         updated_at: new Date().toISOString(),
       })
       .eq('user_id', user.id);
-  } catch {
-    // non-fatal
+    if (legacyError) {
+      console.error('[Legacy verification update failed]', { userId: user.id, error: legacyError });
+      return c.json({ error: `Email confirmation succeeded, but verification status could not be saved: ${legacyError.message}` }, 500);
+    }
+  } catch (err) {
+    console.error('[Legacy verification update threw]', { userId: user.id, err });
+    return c.json({ error: 'Email confirmation succeeded, but verification status could not be saved.' }, 500);
   }
 
   const token = await signJwt(user, c.env);
@@ -330,25 +375,33 @@ app.post('/api/auth/verify-email', async (c) => {
     soulscript_confirmed_once: true,
     soulscript_confirmed_at: new Date().toISOString(),
   };
-  try {
-    await supabase.auth.admin.updateUserById(authData.user.id, { user_metadata: nextMeta });
-  } catch {
-    // non-fatal
+  const { error: consumeError } = await supabase.auth.admin.updateUserById(
+    authData.user.id,
+    { user_metadata: nextMeta }
+  );
+  if (consumeError) {
+    console.error('[Failed to consume confirmation link]', {
+      authUserId: authData.user.id,
+      email: authData.user.email,
+      error: consumeError,
+    });
+    return c.json({ error: `Email confirmed, but the confirmation link could not be marked single-use: ${consumeError.message}` }, 500);
   }
 
   // Update legacy verification table if this user was tracked there
-  try {
-    await supabase
-      .from('legacy_manual_users_verification')
-      .update({
-        verified: true,
-        verification_status: 'verified',
-        verified_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('user_id', user.id);
-  } catch {
-    // non-fatal
+  const verifiedAt = new Date().toISOString();
+  const { error: legacyError } = await supabase
+    .from('legacy_manual_users_verification')
+    .update({
+      verified: true,
+      verification_status: 'verified',
+      verified_at: verifiedAt,
+      updated_at: verifiedAt,
+    })
+    .eq('user_id', user.id);
+  if (legacyError) {
+    console.error('[Failed to mark legacy verification]', { userId: user.id, error: legacyError });
+    return c.json({ error: `Email confirmed, but legacy verification status could not be saved: ${legacyError.message}` }, 500);
   }
 
   return c.json({ confirmed: true, email: user.email });
@@ -372,6 +425,7 @@ app.post('/api/auth/resend-confirmation', async (c) => {
   });
 
   if (error) {
+    console.error('[Supabase resend confirmation rejected]', { email, error });
     return c.json({ error: error.message || 'Could not resend confirmation email.' }, 400);
   }
 
@@ -398,18 +452,27 @@ app.post('/api/auth/login', async (c) => {
   const matches = await bcrypt.compare(password, user.password_hash);
   if (!matches) return c.json({ error: 'Invalid username/email or password.' }, 401);
 
-  // Enforce email verification for manual sign-ups registered in Supabase Auth
+  // Legacy manual users are allowed to log in so the mandatory verification
+  // modal can send a fresh confirmation email. Fresh signups remain blocked
+  // until Supabase confirms their auth user.
   if (user.provider === 'local') {
-    const { data: authUserRes } = await supabase.auth.admin.getUserById(user.id).catch(() => ({ data: null }));
-    if (authUserRes?.user && !authUserRes.user.email_confirmed_at) {
-      return c.json(
-        {
-          error: 'Please confirm your email address before signing in.',
-          requiresEmailConfirmation: true,
-          email: user.email,
-        },
-        403
-      );
+    const needsEmailVerification = await getNeedsEmailVerification(supabase, user);
+    if (!needsEmailVerification) {
+      const authUser = await findAuthUserByEmail(supabase, user.email);
+      if (authUser && !authUser.email_confirmed_at) {
+        return c.json(
+          {
+            error: 'Please confirm your email address before signing in.',
+            requiresEmailConfirmation: true,
+            email: user.email,
+          },
+          403
+        );
+      }
+    }
+    if (needsEmailVerification) {
+      const token = await signJwt(user, c.env);
+      return c.json({ token, user: { ...privateUser(user), needsEmailVerification: true } });
     }
   }
 
@@ -562,18 +625,22 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
   if (authUser) {
     // If already confirmed inside Supabase Auth, immediately mark verified & unlock account
     if (authUser.email_confirmed_at) {
-      try {
-        await supabase
-          .from('legacy_manual_users_verification')
-          .update({
-            verified: true,
-            verification_status: 'verified',
-            verified_at: authUser.email_confirmed_at,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('user_id', user.id);
-      } catch {
-        // non-fatal
+      const { error: verifiedUpdateError } = await supabase
+        .from('legacy_manual_users_verification')
+        .update({
+          verified: true,
+          verification_status: 'verified',
+          verified_at: authUser.email_confirmed_at,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', user.id);
+      if (verifiedUpdateError) {
+        console.error('[Failed to reconcile already-confirmed legacy user]', {
+          userId: user.id,
+          email: user.email,
+          error: verifiedUpdateError,
+        });
+        return c.json({ error: `Email is confirmed, but verification status could not be saved: ${verifiedUpdateError.message}` }, 500);
       }
 
       return c.json({
@@ -586,15 +653,32 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
     // Delete the stale unconfirmed auth.users row so we can treat it as a fresh
     // signup and guarantee a clean new branded confirmation email + single-use link.
     // (public.users and all stories/comments/likes/followers remain 100% intact.)
+    let deleteError = null;
     try {
-      await supabase.auth.admin.deleteUser(authUser.id);
-    } catch {
-      // non-fatal — signUp below will return a clear error if delete failed
+      const result = await supabase.auth.admin.deleteUser(authUser.id);
+      deleteError = result?.error || null;
+    } catch (err) {
+      console.error('[Supabase threw while deleting stale legacy auth user]', {
+        authUserId: authUser.id,
+        email: user.email,
+        err,
+      });
+      return c.json({
+        error: `Could not clear the stale unconfirmed auth account: ${err?.message || String(err)}`,
+      }, 500);
+    }
+    if (deleteError) {
+      console.error('[Failed to delete stale legacy auth user]', {
+        authUserId: authUser.id,
+        email: user.email,
+        error: deleteError,
+      });
+      return c.json({ error: `Could not clear the stale unconfirmed auth account: ${deleteError.message}` }, 500);
     }
   }
 
   // Send a brand-new confirmation email using the exact same signUp flow as new users
-  const { error: signErr } = await supabase.auth.signUp({
+  const { data: signData, error: signErr } = await supabase.auth.signUp({
     email: user.email,
     password: randomHex(18),
     options: {
@@ -608,7 +692,31 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
     },
   });
   if (signErr) {
+    console.error('[Supabase legacy verification signup rejected]', { email: user.email, error: signErr });
     return c.json({ error: signErr.message || 'Could not send verification email.' }, 400);
+  }
+  if (!signData?.user?.id) {
+    console.error('[Supabase legacy verification signup returned no auth user]', { email: user.email, signData });
+    return c.json({ error: 'Supabase did not create a confirmation account. Please try again.' }, 500);
+  }
+  if (signData.user.email_confirmed_at) {
+    console.error('[Legacy verification was auto-confirmed instead of sending email]', {
+      email: user.email,
+      authUserId: signData.user.id,
+      emailConfirmedAt: signData.user.email_confirmed_at,
+    });
+    return c.json({
+      error: 'Supabase confirmed this account without sending a confirmation email. Email confirmation must be enabled in Supabase Auth settings.',
+    }, 409);
+  }
+  if (Array.isArray(signData.user.identities) && signData.user.identities.length === 0) {
+    console.error('[Supabase returned an existing/obfuscated identity instead of a fresh legacy auth user]', {
+      email: user.email,
+      authUserId: signData.user.id,
+    });
+    return c.json({
+      error: 'Supabase could not create a fresh confirmation account for this email. The stale Auth row may still exist or email signup is restricted.',
+    }, 409);
   }
 
   return c.json({

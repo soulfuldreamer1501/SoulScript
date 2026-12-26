@@ -10,7 +10,10 @@ export const supabase = isSupabaseAuthConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        // Keep OAuth params in the URL until the verification page or
+        // AuthContext handles them explicitly. This prevents Supabase from
+        // consuming a confirmation link before VerifyEmailPage can verify it.
+        detectSessionInUrl: false,
       },
     })
   : null;
