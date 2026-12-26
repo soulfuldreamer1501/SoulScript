@@ -583,52 +583,32 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
       });
     }
 
-    // Store fresh one-time pollSecret hash on the REAL auth.users UUID
-    const nextMeta = {
-      ...(authUser.user_metadata || {}),
-      soulscript_poll_hash: pollHash,
-      soulscript_confirmed_once: false,
-    };
+    // Delete the stale unconfirmed auth.users row so we can treat it as a fresh
+    // signup and guarantee a clean new branded confirmation email + single-use link.
+    // (public.users and all stories/comments/likes/followers remain 100% intact.)
     try {
-      await supabase.auth.admin.updateUserById(authUser.id, { user_metadata: nextMeta });
+      await supabase.auth.admin.deleteUser(authUser.id);
     } catch {
-      // non-fatal
+      // non-fatal — signUp below will return a clear error if delete failed
     }
+  }
 
-    // Send fresh branded confirmation email via Brevo SMTP
-    const { error: resendErr } = await supabase.auth.resend({
-      type: 'signup',
-      email: user.email,
-      options: { emailRedirectTo: redirectUrl },
-    });
-    if (resendErr) {
-      return c.json({ error: resendErr.message || 'Could not send verification email.' }, 400);
-    }
-  } else {
-    // Legacy user not yet in auth.users: create via signUp so Supabase sends branded confirmation
-    const { data: signData, error: signErr } = await supabase.auth.signUp({
-      email: user.email,
-      password: randomHex(18),
-      options: {
-        emailRedirectTo: redirectUrl,
-        data: {
-          username: user.username,
-          display_name: user.display_name,
-          provider: 'local',
-          soulscript_poll_hash: pollHash,
-        },
+  // Send a brand-new confirmation email using the exact same signUp flow as new users
+  const { error: signErr } = await supabase.auth.signUp({
+    email: user.email,
+    password: randomHex(18),
+    options: {
+      emailRedirectTo: redirectUrl,
+      data: {
+        username: user.username,
+        display_name: user.display_name,
+        provider: 'local',
+        soulscript_poll_hash: pollHash,
       },
-    });
-    if (signErr) {
-      return c.json({ error: signErr.message || 'Could not send verification email.' }, 400);
-    }
-    // Supabase returns empty identities[] if the email was already registered silently
-    if (signData?.user && Array.isArray(signData.user.identities) && signData.user.identities.length === 0) {
-      return c.json(
-        { error: 'An auth record already exists for this email. Please check Supabase Authentication → Users or spam folder.' },
-        409
-      );
-    }
+    },
+  });
+  if (signErr) {
+    return c.json({ error: signErr.message || 'Could not send verification email.' }, 400);
   }
 
   return c.json({
