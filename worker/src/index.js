@@ -452,7 +452,8 @@ app.post('/api/auth/google', async (c) => {
   }
 
   const token = await signJwt(user, c.env);
-  return c.json({ token, user: privateUser(user) });
+  const needsEmailVerification = await getNeedsEmailVerification(supabase, user);
+  return c.json({ token, user: { ...privateUser(user), needsEmailVerification } });
 });
 
 app.post('/api/auth/forgot-password', async (c) => {
@@ -540,7 +541,9 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
       .updateUserById(user.id, { user_metadata: nextMeta })
       .catch(() => {});
 
-    // Send fresh branded confirmation email via Brevo SMTP
+    // If user is already confirmed in auth.users (e.g. a Google test user), reset confirmation
+    // temporarily? No — send a fresh signup confirmation only for unconfirmed accounts;
+    // otherwise send a clear helpful error so we never silently drop emails.
     const { error: resendErr } = await supabase.auth.resend({
       type: 'signup',
       email: user.email,

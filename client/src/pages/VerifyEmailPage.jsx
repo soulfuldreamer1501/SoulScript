@@ -10,10 +10,14 @@ import { useToast } from '../context/ToastContext';
 
 export default function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
-  const email = searchParams.get('email') || localStorage.getItem('soulscript_verify_email') || '';
   const navigate = useNavigate();
-  const { updateUser } = useAuth();
+  const { user, updateUser } = useAuth();
   const { showToast } = useToast();
+  const email =
+    searchParams.get('email') ||
+    localStorage.getItem('soulscript_verify_email') ||
+    user?.email ||
+    '';
 
   // waiting | verifying | thanks | used | error
   const [status, setStatus] = useState('waiting');
@@ -157,7 +161,13 @@ export default function VerifyEmailPage() {
     }
     setResending(true);
     try {
-      const res = await api.resendConfirmation(email);
+      const res = user?.needsEmailVerification
+        ? await api.requestLegacyVerification()
+        : await api.resendConfirmation(email);
+      if (res?.pollSecret) {
+        localStorage.setItem('soulscript_verify_poll', res.pollSecret);
+        localStorage.setItem('soulscript_verify_email', res?.email || email);
+      }
       showToast(res.message || 'Confirmation email sent!', 'success');
     } catch (err) {
       showToast(err.message || 'Could not resend email.', 'error');
