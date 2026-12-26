@@ -154,6 +154,24 @@ app.post('/api/auth/signup', async (c) => {
   const { error } = await supabase.from('users').insert(newUser);
   if (error) return c.json({ error: error.message }, 500);
 
+  // Also register the manual signup user in Supabase Authentication → Users
+  // so every user (Google + manual) appears in the Supabase Auth dashboard.
+  await supabase.auth.admin
+    .createUser({
+      id: newUser.id,
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: {
+        username,
+        display_name: newUser.display_name,
+        provider: 'local',
+      },
+    })
+    .catch((authErr) => {
+      console.warn('[Supabase Auth mirror skipped]', authErr?.message || authErr);
+    });
+
   const token = await signJwt(newUser, c.env);
   return c.json({ token, user: privateUser(newUser) }, 201);
 });
