@@ -20,10 +20,27 @@ export default function VerifyEmailPage() {
   const exchangedRef = useRef(false);
 
   // 1. Tab opened FROM the email confirmation link:
-  //    - Marks the link permanently single-use & invalid for any future click
+  //    - Detects expired/already-used link errors returned by Supabase (#error=... / ?error=...)
+  //    - Marks a fresh link permanently single-use & invalid for any future click
   //    - Signs out of Supabase temporary session (no login leaked on email tab)
   //    - Displays clean "Thank you for confirming" message instructing user to return to their main page
   useEffect(() => {
+    const hashStr = window.location.hash.replace(/^#/, '');
+    const hashParams = new URLSearchParams(hashStr);
+    const searchError = searchParams.get('error') || searchParams.get('error_code');
+    const hashError = hashParams.get('error') || hashParams.get('error_code');
+
+    if (searchError || hashError) {
+      const desc =
+        hashParams.get('error_description') ||
+        searchParams.get('error_description') ||
+        'This confirmation link has already been used or has expired and is no longer valid.';
+      window.history.replaceState({}, document.title, window.location.pathname);
+      setStatus('used');
+      setErrorMsg(desc.replace(/\+/g, ' '));
+      return;
+    }
+
     if (!isSupabaseAuthConfigured || !supabase) return;
 
     const completeFromEmailLink = async (accessToken) => {
@@ -70,7 +87,7 @@ export default function VerifyEmailPage() {
     return () => {
       sub?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [searchParams]);
 
   // 2. Original "waiting for confirmation" tab:
   //    - Polls every 3s using its one-time pollSecret

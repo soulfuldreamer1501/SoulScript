@@ -41,6 +41,8 @@ export function AuthProvider({ children }) {
 
     const exchangeSession = async (session) => {
       if (!session?.access_token || exchangingRef.current) return;
+      // Never intercept email-confirmation links on /verify-email (handled by VerifyEmailPage)
+      if (window.location.pathname === '/verify-email') return;
       // Only exchange when we just returned from OAuth (URL has auth params or no app token yet)
       const hasOAuthParams =
         window.location.hash.includes('access_token=') ||

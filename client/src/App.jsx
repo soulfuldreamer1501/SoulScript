@@ -40,7 +40,8 @@ function OAuthRedirectWatcher() {
 export default function App() {
   const isReturningFromOAuth =
     typeof window !== 'undefined' &&
-    (window.location.hash.includes('access_token=') ||
+    (window.location.pathname === '/verify-email' ||
+      window.location.hash.includes('access_token=') ||
       window.location.search.includes('code=') ||
       sessionStorage.getItem('soulscript_oauth_pending') === '1');
 
