@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { enrichStory, enrichWriter, getSupabase, loadSnapshot } from './supabase.js';
+import { moderateContent } from './moderation.js';
 import {
   base64ToUint8Array,
   calculateReadingTime,
@@ -56,6 +57,17 @@ app.use(
     credentials: true,
   })
 );
+
+async function findAuthUserByEmail(supabase, email) {
+  const needle = String(email || '').trim().toLowerCase();
+  if (!needle) return null;
+  try {
+    const { data } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
+    return (data?.users || []).find((u) => String(u.email || '').toLowerCase() === needle) || null;
+  } catch {
+    return null;
+  }
+}
 
 async function getNeedsEmailVerification(supabase, user) {
   if (!user || user.provider !== 'local') return false;
@@ -230,10 +242,7 @@ app.post('/api/auth/check-confirmation', async (c) => {
     .maybeSingle();
   if (!user) return c.json({ confirmed: false });
 
-  const { data: authRes } = await supabase.auth.admin
-    .getUserById(user.id)
-    .catch(() => ({ data: null }));
-  const authUser = authRes?.user;
+  const authUser = await findAuthUserByEmail(supabase, user.email);
   if (!authUser?.email_confirmed_at) {
     return c.json({ confirmed: false });
   }
@@ -252,11 +261,23 @@ app.post('/api/auth/check-confirmation', async (c) => {
   const nextMeta = { ...(authUser.user_metadata || {}) };
   delete nextMeta.soulscript_poll_hash;
   await supabase.auth.admin
-    .updateUserById(user.id, { user_metadata: nextMeta })
+    .updateUserById(authUser.id, { user_metadata: nextMeta })
+    .catch(() => {});
+
+  // Ensure legacy verification table is marked verified too
+  await supabase
+    .from('legacy_manual_users_verification')
+    .update({
+      verified: true,
+      verification_status: 'verified',
+      verified_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', user.id)
     .catch(() => {});
 
   const token = await signJwt(user, c.env);
-  return c.json({ confirmed: true, token, user: privateUser(user) });
+  return c.json({ confirmed: true, token, user: { ...privateUser(user), needsEmailVerification: false } });
 });
 
 app.post('/api/auth/verify-email', async (c) => {
@@ -526,24 +547,40 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
   const pollSecret = randomHex(24);
   const pollHash = await sha256Hex(pollSecret);
 
-  const { data: authRes } = await supabase.auth.admin
-    .getUserById(user.id)
-    .catch(() => ({ data: null }));
+  const authUser = await findAuthUserByEmail(supabase, user.email);
 
-  if (authRes?.user) {
-    // Store fresh one-time pollSecret hash and reset single-use flag for this new link
+  if (authUser) {
+    // If already confirmed inside Supabase Auth, immediately mark verified & unlock account
+    if (authUser.email_confirmed_at) {
+      await supabase
+        .from('legacy_manual_users_verification')
+        .update({
+          verified: true,
+          verification_status: 'verified',
+          verified_at: authUser.email_confirmed_at,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', user.id)
+        .catch(() => {});
+
+      return c.json({
+        alreadyVerified: true,
+        email: user.email,
+        message: 'Your email is already verified! Refreshing your dashboard.',
+      });
+    }
+
+    // Store fresh one-time pollSecret hash on the REAL auth.users UUID
     const nextMeta = {
-      ...(authRes.user.user_metadata || {}),
+      ...(authUser.user_metadata || {}),
       soulscript_poll_hash: pollHash,
       soulscript_confirmed_once: false,
     };
     await supabase.auth.admin
-      .updateUserById(user.id, { user_metadata: nextMeta })
+      .updateUserById(authUser.id, { user_metadata: nextMeta })
       .catch(() => {});
 
-    // If user is already confirmed in auth.users (e.g. a Google test user), reset confirmation
-    // temporarily? No — send a fresh signup confirmation only for unconfirmed accounts;
-    // otherwise send a clear helpful error so we never silently drop emails.
+    // Send fresh branded confirmation email via Brevo SMTP
     const { error: resendErr } = await supabase.auth.resend({
       type: 'signup',
       email: user.email,
@@ -776,6 +813,14 @@ app.post('/api/stories', async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
 
   const { title, description, content, categorySlug, tags, status } = parsed.data;
+  const modCheck = await moderateContent(
+    `${title}\n${description}\n${content}\n${(tags || []).join(' ')}`,
+    c.env
+  );
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
+
   const supabase = getSupabase(c.env);
   const cleanContent = sanitizeText(content, 100000);
   const now = new Date().toISOString();
@@ -827,6 +872,14 @@ app.put('/api/stories/:id', async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
 
   const { title, description, content, categorySlug, tags, status } = parsed.data;
+  const modCheck = await moderateContent(
+    `${title}\n${description}\n${content}\n${(tags || []).join(' ')}`,
+    c.env
+  );
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
+
   const cleanContent = sanitizeText(content, 100000);
   const now = new Date().toISOString();
   const updates = {
@@ -965,6 +1018,11 @@ app.post('/api/comments/story/:storyId', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const text = sanitizeText(body?.body || '', 1500);
   if (!text) return c.json({ error: 'Write a comment before posting.' }, 400);
+
+  const modCheck = await moderateContent(text, c.env);
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
 
   const supabase = getSupabase(c.env);
   const now = new Date().toISOString();
@@ -1224,6 +1282,11 @@ app.put('/api/users/me', async (c) => {
   }
   if (!isValidAvatarUrl(avatarUrl)) {
     return c.json({ error: 'Avatar URL must start with http:// or https://.' }, 400);
+  }
+
+  const modCheck = await moderateContent(`${displayName}\n${username}\n${bio}`, c.env);
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
   }
 
   const supabase = getSupabase(c.env);

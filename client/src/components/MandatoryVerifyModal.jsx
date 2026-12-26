@@ -11,7 +11,7 @@ import { useToast } from '../context/ToastContext';
  * (except /verify-email). No skip or close button.
  */
 export default function MandatoryVerifyModal() {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, refreshUser } = useAuth();
   const { showToast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -24,6 +24,12 @@ export default function MandatoryVerifyModal() {
     setSending(true);
     try {
       const res = await api.requestLegacyVerification();
+      if (res?.alreadyVerified) {
+        showToast(res.message || 'Your email is already verified!', 'success');
+        await refreshUser();
+        navigate('/dashboard', { replace: true });
+        return;
+      }
       if (res?.pollSecret) {
         localStorage.setItem('soulscript_verify_poll', res.pollSecret);
         localStorage.setItem('soulscript_verify_email', res?.email || user?.email || '');
