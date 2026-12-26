@@ -140,6 +140,11 @@ app.post('/api/auth/signup', async (c) => {
     .replace(/\/+$/, '');
   const redirectUrl = `${primaryClientUrl}/verify-email`;
 
+  // One-time secret stored ONLY in the waiting browser tab so it can safely
+  // auto-login & open /dashboard the instant the email link is clicked anywhere.
+  const pollSecret = randomHex(24);
+  const pollHash = await sha256Hex(pollSecret);
+
   // Use Supabase Auth signUp so Supabase sends a real confirmation email link
   const { data: authData, error: authErr } = await supabase.auth.signUp({
     email,
@@ -150,6 +155,7 @@ app.post('/api/auth/signup', async (c) => {
         username,
         display_name: displayName || username,
         provider: 'local',
+        soulscript_poll_hash: pollHash,
       },
     },
   });
@@ -189,10 +195,58 @@ app.post('/api/auth/signup', async (c) => {
     {
       requiresEmailConfirmation: true,
       email,
+      pollSecret,
       message: 'We sent a confirmation link to your email. Please verify to continue to your dashboard.',
     },
     201
   );
+});
+
+// Called periodically by the original "waiting for confirmation" tab.
+// Releases a JWT ONLY if email_confirmed_at is set AND the one-time pollSecret matches.
+app.post('/api/auth/check-confirmation', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = String(body?.email || '').trim().toLowerCase();
+  const pollSecret = String(body?.pollSecret || '').trim();
+  if (!email.includes('@') || pollSecret.length < 20) {
+    return c.json({ confirmed: false });
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: user } = await supabase
+    .from('users')
+    .select('*')
+    .ilike('email', email)
+    .maybeSingle();
+  if (!user) return c.json({ confirmed: false });
+
+  const { data: authRes } = await supabase.auth.admin
+    .getUserById(user.id)
+    .catch(() => ({ data: null }));
+  const authUser = authRes?.user;
+  if (!authUser?.email_confirmed_at) {
+    return c.json({ confirmed: false });
+  }
+
+  const storedHash = authUser.user_metadata?.soulscript_poll_hash;
+  if (!storedHash) {
+    return c.json({ confirmed: false });
+  }
+
+  const providedHash = await sha256Hex(pollSecret);
+  if (providedHash !== storedHash) {
+    return c.json({ confirmed: false });
+  }
+
+  // Consume one-time poll hash immediately so it can never be replayed
+  const nextMeta = { ...(authUser.user_metadata || {}) };
+  delete nextMeta.soulscript_poll_hash;
+  await supabase.auth.admin
+    .updateUserById(user.id, { user_metadata: nextMeta })
+    .catch(() => {});
+
+  const token = await signJwt(user, c.env);
+  return c.json({ confirmed: true, token, user: privateUser(user) });
 });
 
 app.post('/api/auth/verify-email', async (c) => {
