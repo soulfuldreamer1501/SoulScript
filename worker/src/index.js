@@ -253,17 +253,28 @@ app.post('/api/auth/verify-email', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const accessToken = String(body?.accessToken || '').trim();
   if (!accessToken || accessToken.length < 10) {
-    return c.json({ error: 'Verification token is missing or invalid.' }, 400);
+    return c.json({ error: 'This confirmation link is invalid or expired.' }, 400);
   }
 
   const supabase = getSupabase(c.env);
   const { data: authData, error: authErr } = await supabase.auth.getUser(accessToken);
   if (authErr || !authData?.user?.email) {
-    return c.json({ error: 'This confirmation link is invalid or expired.' }, 401);
+    return c.json({ error: 'This confirmation link is invalid or has expired.' }, 401);
   }
 
   if (!authData.user.email_confirmed_at) {
     return c.json({ error: 'Email is not confirmed yet.' }, 403);
+  }
+
+  // Enforce strict single-use confirmation link: reject replays after first confirmation
+  if (authData.user.user_metadata?.soulscript_confirmed_once) {
+    return c.json(
+      {
+        error: 'This confirmation link has already been used and is no longer valid.',
+        alreadyUsed: true,
+      },
+      410
+    );
   }
 
   const { data: user } = await supabase
@@ -276,8 +287,18 @@ app.post('/api/auth/verify-email', async (c) => {
     return c.json({ error: 'Account record not found. Please sign up again.' }, 404);
   }
 
-  const token = await signJwt(user, c.env);
-  return c.json({ token, user: privateUser(user) });
+  // Mark confirmation link permanently consumed (while keeping soulscript_poll_hash
+  // intact so the original waiting tab can pick up its session and open /dashboard once)
+  const nextMeta = {
+    ...(authData.user.user_metadata || {}),
+    soulscript_confirmed_once: true,
+    soulscript_confirmed_at: new Date().toISOString(),
+  };
+  await supabase.auth.admin
+    .updateUserById(authData.user.id, { user_metadata: nextMeta })
+    .catch(() => {});
+
+  return c.json({ confirmed: true, email: user.email });
 });
 
 app.post('/api/auth/resend-confirmation', async (c) => {

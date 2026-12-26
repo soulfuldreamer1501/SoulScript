@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, CheckCircle2, RefreshCw, Loader2, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Mail, CheckCircle2, RefreshCw, Loader2, ArrowLeft, ShieldAlert } from 'lucide-react';
 import { api, setToken } from '../lib/api';
 import { isSupabaseAuthConfigured, supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -13,13 +13,16 @@ export default function VerifyEmailPage() {
   const { updateUser } = useAuth();
   const { showToast } = useToast();
 
-  // mode: 'waiting' (original signup tab) | 'verifying' | 'thanks' (opened from email link) | 'error'
+  // waiting | verifying | thanks | used | error
   const [status, setStatus] = useState('waiting');
   const [errorMsg, setErrorMsg] = useState('');
   const [resending, setResending] = useState(false);
   const exchangedRef = useRef(false);
 
-  // 1. Handle the tab opened FROM the confirmation email link → show Thank You page
+  // 1. Tab opened FROM the email confirmation link:
+  //    - Marks the link permanently single-use & invalid for any future click
+  //    - Signs out of Supabase temporary session (no login leaked on email tab)
+  //    - Displays clean "Thank you for confirming" message instructing user to return to their main page
   useEffect(() => {
     if (!isSupabaseAuthConfigured || !supabase) return;
 
@@ -28,16 +31,20 @@ export default function VerifyEmailPage() {
       exchangedRef.current = true;
       setStatus('verifying');
       try {
-        const res = await api.verifyEmail(accessToken);
-        setToken(res.token);
-        updateUser(res.user);
+        await api.verifyEmail(accessToken);
         await supabase.auth.signOut().catch(() => {});
         window.history.replaceState({}, document.title, window.location.pathname);
         setStatus('thanks');
       } catch (err) {
-        exchangedRef.current = false;
-        setStatus('error');
-        setErrorMsg(err.message || 'Could not verify your email link.');
+        await supabase.auth.signOut().catch(() => {});
+        window.history.replaceState({}, document.title, window.location.pathname);
+        if (err?.status === 410 || err?.data?.alreadyUsed) {
+          setStatus('used');
+          setErrorMsg(err.message || 'This confirmation link has already been used.');
+        } else {
+          setStatus('error');
+          setErrorMsg(err.message || 'This confirmation link is invalid or expired.');
+        }
       }
     };
 
@@ -63,9 +70,11 @@ export default function VerifyEmailPage() {
     return () => {
       sub?.subscription?.unsubscribe();
     };
-  }, [updateUser]);
+  }, []);
 
-  // 2. On the ORIGINAL waiting tab, silently poll until confirmed → auto-open /dashboard!
+  // 2. Original "waiting for confirmation" tab:
+  //    - Polls every 3s using its one-time pollSecret
+  //    - As soon as email is confirmed, auto-signs in and opens /dashboard on THAT exact page!
   useEffect(() => {
     if (status !== 'waiting' || !email) return;
     const pollSecret = sessionStorage.getItem('soulscript_verify_poll');
@@ -84,9 +93,9 @@ export default function VerifyEmailPage() {
           navigate('/dashboard', { replace: true });
         }
       } catch {
-        // Keep waiting quietly on transient errors
+        // Continue waiting quietly
       }
-    }, 4000);
+    }, 3000);
 
     return () => {
       cancelled = true;
@@ -127,19 +136,32 @@ export default function VerifyEmailPage() {
               Thank you for confirming!
             </h1>
             <p className="text-sm text-muted leading-relaxed">
-              Your <span className="font-semibold text-ink">SoulScript</span> account is now verified.
-              Please return to your original page — your writer dashboard is opening there automatically.
+              Your email has been verified and this confirmation link is now invalid for security.
+              Please close this page and return to your <span className="font-semibold text-ink">SoulScript</span> page — your dashboard is opening there automatically.
             </p>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => navigate('/dashboard', { replace: true })}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 text-sm font-semibold text-white hover:bg-accent-hover transition-colors"
-              >
-                <span>Go to your page</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
+          </>
+        ) : status === 'used' ? (
+          <>
+            <img
+              src="/soulscript-logo.png"
+              alt="SoulScript"
+              className="mx-auto h-14 w-14 rounded-2xl shadow-sm"
+            />
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+              <ShieldAlert className="h-7 w-7" />
             </div>
+            <h1 className="font-display text-3xl font-semibold text-ink">
+              Link no longer valid
+            </h1>
+            <p className="text-sm text-muted leading-relaxed">
+              {errorMsg || 'This confirmation link has already been used and is no longer valid.'}
+            </p>
+            <Link
+              to="/auth"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 text-sm font-semibold text-white hover:bg-accent-hover transition-colors"
+            >
+              Sign in to SoulScript
+            </Link>
           </>
         ) : status === 'verifying' ? (
           <>
@@ -149,7 +171,7 @@ export default function VerifyEmailPage() {
             <h1 className="font-display text-3xl font-semibold text-ink">
               Confirming your email…
             </h1>
-            <p className="text-sm text-muted">Just a moment while we activate your SoulScript account.</p>
+            <p className="text-sm text-muted">Just a moment while we verify your account.</p>
           </>
         ) : (
           <>
@@ -177,7 +199,7 @@ export default function VerifyEmailPage() {
 
             <div className="inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-1.5 text-xs font-medium text-muted">
               <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
-              <span>Listening for confirmation…</span>
+              <span>Waiting for email confirmation…</span>
             </div>
 
             {status === 'error' && errorMsg && (
