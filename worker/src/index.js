@@ -172,6 +172,11 @@ app.post('/api/auth/signup', async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
 
   const { username, email, password, displayName } = parsed.data;
+  const modCheck = await moderateContent(`${username}\n${displayName || ''}`, c.env);
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
+
   const supabase = getSupabase(c.env);
 
   const { data: existingUsername } = await supabase
