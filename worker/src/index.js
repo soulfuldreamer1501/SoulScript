@@ -260,21 +260,26 @@ app.post('/api/auth/check-confirmation', async (c) => {
   // Consume one-time poll hash immediately so it can never be replayed
   const nextMeta = { ...(authUser.user_metadata || {}) };
   delete nextMeta.soulscript_poll_hash;
-  await supabase.auth.admin
-    .updateUserById(authUser.id, { user_metadata: nextMeta })
-    .catch(() => {});
+  try {
+    await supabase.auth.admin.updateUserById(authUser.id, { user_metadata: nextMeta });
+  } catch {
+    // non-fatal
+  }
 
   // Ensure legacy verification table is marked verified too
-  await supabase
-    .from('legacy_manual_users_verification')
-    .update({
-      verified: true,
-      verification_status: 'verified',
-      verified_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('user_id', user.id)
-    .catch(() => {});
+  try {
+    await supabase
+      .from('legacy_manual_users_verification')
+      .update({
+        verified: true,
+        verification_status: 'verified',
+        verified_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', user.id);
+  } catch {
+    // non-fatal
+  }
 
   const token = await signJwt(user, c.env);
   return c.json({ confirmed: true, token, user: { ...privateUser(user), needsEmailVerification: false } });
@@ -325,21 +330,26 @@ app.post('/api/auth/verify-email', async (c) => {
     soulscript_confirmed_once: true,
     soulscript_confirmed_at: new Date().toISOString(),
   };
-  await supabase.auth.admin
-    .updateUserById(authData.user.id, { user_metadata: nextMeta })
-    .catch(() => {});
+  try {
+    await supabase.auth.admin.updateUserById(authData.user.id, { user_metadata: nextMeta });
+  } catch {
+    // non-fatal
+  }
 
   // Update legacy verification table if this user was tracked there
-  await supabase
-    .from('legacy_manual_users_verification')
-    .update({
-      verified: true,
-      verification_status: 'verified',
-      verified_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('user_id', user.id)
-    .catch(() => {});
+  try {
+    await supabase
+      .from('legacy_manual_users_verification')
+      .update({
+        verified: true,
+        verification_status: 'verified',
+        verified_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', user.id);
+  } catch {
+    // non-fatal
+  }
 
   return c.json({ confirmed: true, email: user.email });
 });
@@ -552,16 +562,19 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
   if (authUser) {
     // If already confirmed inside Supabase Auth, immediately mark verified & unlock account
     if (authUser.email_confirmed_at) {
-      await supabase
-        .from('legacy_manual_users_verification')
-        .update({
-          verified: true,
-          verification_status: 'verified',
-          verified_at: authUser.email_confirmed_at,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('user_id', user.id)
-        .catch(() => {});
+      try {
+        await supabase
+          .from('legacy_manual_users_verification')
+          .update({
+            verified: true,
+            verification_status: 'verified',
+            verified_at: authUser.email_confirmed_at,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('user_id', user.id);
+      } catch {
+        // non-fatal
+      }
 
       return c.json({
         alreadyVerified: true,
@@ -576,9 +589,11 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
       soulscript_poll_hash: pollHash,
       soulscript_confirmed_once: false,
     };
-    await supabase.auth.admin
-      .updateUserById(authUser.id, { user_metadata: nextMeta })
-      .catch(() => {});
+    try {
+      await supabase.auth.admin.updateUserById(authUser.id, { user_metadata: nextMeta });
+    } catch {
+      // non-fatal
+    }
 
     // Send fresh branded confirmation email via Brevo SMTP
     const { error: resendErr } = await supabase.auth.resend({
