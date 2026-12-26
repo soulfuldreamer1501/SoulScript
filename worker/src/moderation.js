@@ -52,7 +52,11 @@ function checkLocalBlocklist(text = '') {
 
 async function checkWithGemini(sample, apiKey) {
   try {
-    const clipped = sample.slice(0, 12000);
+    // Check full text up to 16k chars; for long chapters/novels inspect beginning + end
+    const clipped =
+      sample.length <= 16000
+        ? sample
+        : `${sample.slice(0, 8000)}\n\n[...middle section omitted...]\n\n${sample.slice(-8000)}`;
     const prompt = `You are a strict content moderation classifier for SoulScript, a creative storytelling platform.
 Analyze the user text below (it may be in English, Hindi, Hinglish, or regional Indian languages).
 Flag it (flagged: true) if it contains ANY of:
