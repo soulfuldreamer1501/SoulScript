@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   PenLine,
   BookOpen,
@@ -11,6 +11,9 @@ import {
   Sparkles,
   ArrowRight,
   Clock,
+  Trash2,
+  X,
+  AlertTriangle,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -21,8 +24,9 @@ import { PageLoader } from '../components/LoadingSkeleton';
 import { formatDate } from '../lib/utils';
 
 export default function DashboardPage() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, logout } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
 
   const [published, setPublished] = useState([]);
   const [drafts, setDrafts] = useState([]);
@@ -36,6 +40,9 @@ export default function DashboardPage() {
   const [bio, setBio] = useState(user?.bio || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [followModal, setFollowModal] = useState(null); // null | 'followers' | 'following'
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     if (!user?.username) return;
@@ -90,6 +97,24 @@ export default function DashboardPage() {
       showToast(err.message, 'error');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (confirmText.trim().toUpperCase() !== 'DELETE') return;
+    setDeletingAccount(true);
+    try {
+      await api.deleteAccount();
+      localStorage.removeItem('soulscript_verify_poll');
+      localStorage.removeItem('soulscript_verify_email');
+      await logout();
+      setDeleteOpen(false);
+      showToast('Your account has been permanently deleted.', 'info');
+      navigate('/', { replace: true });
+    } catch (err) {
+      showToast(err.message || 'Could not delete account.', 'error');
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -174,8 +199,9 @@ export default function DashboardPage() {
 
       {/* Main Split: Set Your Name & Bio + Drafts/Published */}
       <div className="grid gap-8 lg:grid-cols-12">
-        {/* Left: Personalize Name & Writer Handle */}
-        <section className="lg:col-span-5 rounded-3xl border border-line bg-surface p-6 sm:p-7 shadow-card h-fit">
+        {/* Left: Personalize Name & Writer Handle + Account Settings */}
+        <section className="lg:col-span-5 space-y-6 h-fit">
+          <div className="rounded-3xl border border-line bg-surface p-6 sm:p-7 shadow-card">
           <h2 className="font-display text-2xl font-semibold text-ink">
             Your Writer Identity
           </h2>
@@ -238,6 +264,27 @@ export default function DashboardPage() {
               {savingProfile ? 'Saving…' : 'Save Name & Details'}
             </button>
           </form>
+          </div>
+
+          {/* Account Settings / Danger Zone */}
+          <div className="rounded-3xl border border-rose-500/25 bg-surface p-6 shadow-card space-y-3">
+            <h3 className="font-display text-xl font-semibold text-ink">Account Settings</h3>
+            <p className="text-xs text-muted leading-relaxed">
+              Permanently delete your SoulScript account, profile photo, stories, comments, likes,
+              and bookmarks. This action cannot be undone.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmText('');
+                setDeleteOpen(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-full border border-rose-500/40 px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Account
+            </button>
+          </div>
         </section>
 
         {/* Right: Drafts, Published & Bookmarks */}
@@ -383,6 +430,75 @@ export default function DashboardPage() {
         mode={followModal || 'followers'}
         onCountsChanged={loadDashboard}
       />
+
+      {/* Delete Account Confirmation Modal */}
+      {deleteOpen && (
+        <div
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+          onClick={() => !deletingAccount && setDeleteOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-fade-up w-full max-w-md rounded-3xl border border-line bg-surface p-7 shadow-lift space-y-4 relative"
+          >
+            <button
+              type="button"
+              disabled={deletingAccount}
+              onClick={() => setDeleteOpen(false)}
+              className="absolute top-4 right-4 rounded-full p-2 text-muted hover:bg-elevated hover:text-ink"
+              aria-label="Cancel"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+
+            <div className="text-center">
+              <h3 className="font-display text-2xl font-semibold text-ink">
+                Delete your account?
+              </h3>
+              <p className="mt-2 text-sm text-muted leading-relaxed">
+                This will permanently remove <span className="font-semibold text-ink">@{user?.username}</span> along with all published stories, drafts, comments, likes, followers, and saved bookmarks.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-muted mb-1.5">
+                Type <span className="text-rose-600 dark:text-rose-400">DELETE</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-sm text-ink focus:border-rose-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setDeleteOpen(false)}
+                className="rounded-full px-4 py-2 text-sm font-medium text-muted hover:text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingAccount || confirmText.trim().toUpperCase() !== 'DELETE'}
+                onClick={handleDeleteAccount}
+                className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-40 transition-colors"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deletingAccount ? 'Deleting…' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

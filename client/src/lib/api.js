@@ -154,6 +154,7 @@ export const api = {
   following: (username) => request(`/users/${encodeURIComponent(username)}/following`),
   profile: (username) => request(`/users/${encodeURIComponent(username)}`),
   updateProfile: (body) => request('/users/me', { method: 'PUT', body: JSON.stringify(body) }),
+  deleteAccount: () => request('/users/me', { method: 'DELETE' }),
   uploadAvatar: (dataUrl) => request('/users/me/avatar', { method: 'POST', body: JSON.stringify({ dataUrl }) }),
   removeAvatar: () => request('/users/me/avatar', { method: 'DELETE' }),
   toggleFollow: (username) => request(`/users/${encodeURIComponent(username)}/follow`, { method: 'POST' }),

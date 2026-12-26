@@ -1336,6 +1336,45 @@ app.put('/api/users/me', async (c) => {
   return c.json({ user: privateUser({ ...user, ...updates }) });
 });
 
+// Permanently delete the authenticated user's own account & all associated data
+app.delete('/api/users/me', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const supabase = getSupabase(c.env);
+
+  // 1. Remove uploaded avatar from Supabase Storage (if stored there)
+  const oldUrl = user.avatar_url || '';
+  if (oldUrl.includes('/storage/v1/object/public/avatars/')) {
+    const filePath = oldUrl.split('/storage/v1/object/public/avatars/')[1]?.split('?')[0];
+    if (filePath) {
+      try {
+        await supabase.storage.from('avatars').remove([decodeURIComponent(filePath)]);
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
+  // 2. Delete matching Supabase Auth user (find by email in case UUID differed for legacy users)
+  const authUser = await findAuthUserByEmail(supabase, user.email);
+  if (authUser?.id) {
+    try {
+      await supabase.auth.admin.deleteUser(authUser.id);
+    } catch {
+      // non-fatal
+    }
+  }
+
+  // 3. Delete profile row (ON DELETE CASCADE removes stories, tags, comments, likes, follows, bookmarks, legacy row)
+  const { error: delErr } = await supabase.from('users').delete().eq('id', user.id);
+  if (delErr) {
+    return c.json({ error: delErr.message || 'Could not delete account.' }, 500);
+  }
+
+  return c.json({ message: 'Your account has been permanently deleted.' });
+});
+
 app.get('/api/users/:username/followers', async (c) => {
   const viewer = await getAuthUser(c);
   const viewerId = viewer?.id || null;
