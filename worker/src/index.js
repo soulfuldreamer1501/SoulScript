@@ -57,14 +57,8 @@ app.use(
   })
 );
 
-// TEMPORARY test override: remove 'jussconnec@gmail.com' after testing
-const TEST_FORCE_VERIFY_EMAILS = new Set(['jussconnec@gmail.com']);
-
 async function getNeedsEmailVerification(supabase, user) {
   if (!user || user.provider !== 'local') return false;
-  if (TEST_FORCE_VERIFY_EMAILS.has(String(user.email || '').toLowerCase())) {
-    return true;
-  }
   const { data } = await supabase
     .from('legacy_manual_users_verification')
     .select('verification_status')
@@ -547,20 +541,12 @@ app.post('/api/auth/request-legacy-verification', async (c) => {
       .catch(() => {});
 
     // Send fresh branded confirmation email via Brevo SMTP
-    const isTestUser = TEST_FORCE_VERIFY_EMAILS.has(String(user.email || '').toLowerCase());
-    if (isTestUser) {
-      await supabase.auth.admin.generateLink({
-        type: 'magiclink',
-        email: user.email,
-        options: { redirectTo: redirectUrl },
-      }).catch(() => {});
-    }
     const { error: resendErr } = await supabase.auth.resend({
       type: 'signup',
       email: user.email,
       options: { emailRedirectTo: redirectUrl },
     });
-    if (resendErr && !isTestUser) {
+    if (resendErr) {
       return c.json({ error: resendErr.message || 'Could not send verification email.' }, 400);
     }
   } else {
@@ -1088,9 +1074,9 @@ app.get('/api/users/me/notifications', async (c) => {
         displayName: 'SoulScript',
         avatarUrl: 'https://writeasyougo.vercel.app/soulscript-logo.png',
       },
-      message: 'Please verify your email address to complete your account setup (optional for now).',
+      message: 'Please verify your email address to continue using your SoulScript account.',
       storyTitle: '',
-      link: '/dashboard?verify=1',
+      link: '/verify-email',
       createdAt: new Date().toISOString(),
     });
   }

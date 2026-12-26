@@ -8,6 +8,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import MobileBottomNav from './components/MobileBottomNav';
 import NativeNotificationBridge from './components/NativeNotificationBridge';
+import MandatoryVerifyModal from './components/MandatoryVerifyModal';
 import AuthGuard from './components/AuthGuard';
 import SplashScreen from './components/SplashScreen';
 import HomePage from './pages/HomePage';
@@ -58,6 +59,7 @@ export default function App() {
           <BrowserRouter>
             <OAuthRedirectWatcher />
             <NativeNotificationBridge />
+            <MandatoryVerifyModal />
             <div className="flex min-h-screen flex-col bg-paper text-ink">
               <Navbar />
               <main className={`flex-1 ${isNativeApp ? 'pb-24' : ''}`}>
