@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
@@ -10,7 +10,14 @@ import { isSupabaseAuthConfigured, supabase } from '../lib/supabase';
 
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
-  const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : searchParams.get('mode') === 'forgot' ? 'forgot' : 'login';
+  const initialMode =
+    searchParams.get('mode') === 'signup'
+      ? 'signup'
+      : searchParams.get('mode') === 'forgot'
+      ? 'forgot'
+      : searchParams.get('mode') === 'reset' || window.location.hash.includes('type=recovery')
+      ? 'reset'
+      : 'login';
   const nextUrl = searchParams.get('next') || '/';
 
   const [mode, setMode] = useState(initialMode); // login | signup | forgot | reset
@@ -21,12 +28,43 @@ export default function AuthPage() {
   const [password, setPassword] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [infoMessage, setInfoMessage] = useState('');
 
   const { login, signup, googleLogin } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+
+  // Capture Supabase password recovery access_token when user clicks the reset email link
+  useEffect(() => {
+    if (!isSupabaseAuthConfigured || !supabase) return;
+    if (
+      mode !== 'reset' &&
+      !window.location.hash.includes('type=recovery') &&
+      searchParams.get('mode') !== 'reset'
+    ) {
+      return;
+    }
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.access_token) {
+        setResetToken(session.access_token);
+        setMode('reset');
+      }
+    });
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data?.session?.access_token) {
+        setResetToken(data.session.access_token);
+        setMode('reset');
+      }
+    });
+
+    return () => {
+      sub?.subscription?.unsubscribe();
+    };
+  }, [mode, searchParams]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -125,11 +163,7 @@ export default function AuthPage() {
     try {
       const res = await api.forgotPassword(email.trim());
       setInfoMessage(res.message);
-      if (res.devResetToken) {
-        setResetToken(res.devResetToken);
-        setMode('reset');
-        showToast('Dev reset token generated automatically.', 'info');
-      }
+      showToast('Check your email for the reset link!', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -139,12 +173,28 @@ export default function AuthPage() {
 
   const handleReset = async (e) => {
     e.preventDefault();
+    if (!resetToken) {
+      showToast('Reset link is missing or expired. Please request a new reset email.', 'error');
+      setMode('forgot');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast('Passwords do not match.', 'error');
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await api.resetPassword({ token: resetToken.trim(), password: newPassword });
+      const res = await api.resetPassword({ accessToken: resetToken, password: newPassword });
+      if (isSupabaseAuthConfigured && supabase) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+      window.history.replaceState({}, document.title, '/auth');
       showToast(res.message, 'success');
       setMode('login');
       setPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setResetToken('');
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -391,19 +441,6 @@ export default function AuthPage() {
             {mode === 'reset' && (
               <form onSubmit={handleReset} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-muted mb-1.5">Reset token</label>
-                  <div className="relative">
-                    <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
-                    <input
-                      type="text"
-                      required
-                      value={resetToken}
-                      onChange={(e) => setResetToken(e.target.value)}
-                      className="w-full rounded-xl border border-line bg-paper pl-10 pr-4 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div>
                   <label className="block text-xs font-semibold text-muted mb-1.5">New password</label>
                   <input
                     type="password"
@@ -412,6 +449,18 @@ export default function AuthPage() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="At least 8 characters"
+                    className="w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-muted mb-1.5">Confirm new password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your new password"
                     className="w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
                   />
                 </div>

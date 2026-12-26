@@ -561,31 +561,98 @@ app.post('/api/auth/forgot-password', async (c) => {
   if (!email.includes('@')) return c.json({ error: 'Enter a valid email address.' }, 400);
 
   const supabase = getSupabase(c.env);
-  const { data: user } = await supabase.from('users').select('id').ilike('email', email).maybeSingle();
-  if (user) {
-    const rawToken = randomHex(24);
-    const hash = await sha256Hex(rawToken);
-    await supabase
-      .from('users')
-      .update({
-        reset_token_hash: hash,
-        reset_token_expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', user.id);
+  const { data: user } = await supabase
+    .from('users')
+    .select('id, email, provider, password_hash')
+    .ilike('email', email)
+    .maybeSingle();
+
+  if (user && user.provider === 'google' && !user.password_hash) {
+    return c.json(
+      { error: 'This account uses Google Sign-In. Please click "Continue with Google" to log in.' },
+      400
+    );
   }
-  return c.json({ message: 'If an account matches that email, we prepared a password reset link.' });
+
+  if (user) {
+    const primaryClientUrl = String(c.env.CLIENT_URL || 'https://writeasyougo.vercel.app')
+      .split(',')[0]
+      .trim()
+      .replace(/\/+$/, '');
+    const redirectTo = `${primaryClientUrl}/auth?mode=reset`;
+
+    // Ensure the user exists in Supabase Auth so resetPasswordForEmail sends via Brevo SMTP
+    const authUser = await findAuthUserByEmail(supabase, user.email);
+    if (!authUser) {
+      try {
+        await supabase.auth.admin.createUser({
+          email: user.email,
+          password: randomHex(18),
+          email_confirm: true,
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+
+    const { error: resetErr } = await supabase.auth.resetPasswordForEmail(user.email, {
+      redirectTo,
+    });
+    if (resetErr) {
+      return c.json({ error: resetErr.message || 'Could not send password reset email.' }, 400);
+    }
+  }
+
+  return c.json({
+    message: 'If an account matches that email, we sent a password reset link. Please check your inbox and spam folder.',
+  });
 });
 
 app.post('/api/auth/reset-password', async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const token = String(body?.token || '').trim();
+  const accessToken = String(body?.accessToken || body?.token || '').trim();
   const password = String(body?.password || '');
-  if (token.length < 10) return c.json({ error: 'Invalid reset token.' }, 400);
+  if (accessToken.length < 10) return c.json({ error: 'Invalid or expired reset link.' }, 400);
   if (password.length < 8) return c.json({ error: 'New password must be at least 8 characters.' }, 400);
 
   const supabase = getSupabase(c.env);
-  const hash = await sha256Hex(token);
+
+  // Primary flow: verify Supabase recovery accessToken sent via email link
+  const { data: authData, error: authErr } = await supabase.auth.getUser(accessToken);
+  if (!authErr && authData?.user?.email) {
+    const email = authData.user.email.toLowerCase();
+    const { data: user } = await supabase
+      .from('users')
+      .select('id')
+      .ilike('email', email)
+      .maybeSingle();
+
+    if (!user) {
+      return c.json({ error: 'Account not found.' }, 404);
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    await supabase
+      .from('users')
+      .update({
+        password_hash: passwordHash,
+        reset_token_hash: null,
+        reset_token_expires_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id);
+
+    try {
+      await supabase.auth.admin.updateUserById(authData.user.id, { password });
+    } catch {
+      // non-fatal
+    }
+
+    return c.json({ message: 'Password updated! You can now sign in with your new password.' });
+  }
+
+  // Fallback for legacy manual reset token hashes
+  const hash = await sha256Hex(accessToken);
   const { data: user } = await supabase
     .from('users')
     .select('id, reset_token_expires_at')

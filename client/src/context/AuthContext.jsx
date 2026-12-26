@@ -43,6 +43,13 @@ export function AuthProvider({ children }) {
       if (!session?.access_token || exchangingRef.current) return;
       // Never intercept email-confirmation links on /verify-email (handled by VerifyEmailPage)
       if (window.location.pathname === '/verify-email') return;
+      // Never intercept password recovery links on /auth?mode=reset (handled by AuthPage)
+      if (
+        window.location.search.includes('mode=reset') ||
+        window.location.hash.includes('type=recovery')
+      ) {
+        return;
+      }
       // Only exchange when we just returned from OAuth (URL has auth params or no app token yet)
       const hasOAuthParams =
         window.location.hash.includes('access_token=') ||
