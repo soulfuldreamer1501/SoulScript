@@ -99,7 +99,8 @@ export default function DashboardPage() {
     try {
       const res = await api.requestLegacyVerification();
       if (res?.pollSecret) {
-        sessionStorage.setItem('soulscript_verify_poll', res.pollSecret);
+        localStorage.setItem('soulscript_verify_poll', res.pollSecret);
+        localStorage.setItem('soulscript_verify_email', res?.email || user?.email || '');
       }
       setShowVerifyPopup(false);
       showToast(res?.message || 'Verification email sent!', 'success');

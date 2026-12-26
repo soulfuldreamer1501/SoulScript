@@ -162,7 +162,8 @@ export function AuthProvider({ children }) {
     const data = await api.signup(payload);
     if (data.requiresEmailConfirmation) {
       if (data.pollSecret) {
-        sessionStorage.setItem('soulscript_verify_poll', data.pollSecret);
+        localStorage.setItem('soulscript_verify_poll', data.pollSecret);
+        localStorage.setItem('soulscript_verify_email', data.email || payload.email || '');
       }
       return {
         requiresEmailConfirmation: true,

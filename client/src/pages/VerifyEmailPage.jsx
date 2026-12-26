@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, CheckCircle2, RefreshCw, Loader2, ArrowLeft, ShieldAlert } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { Mail, CheckCircle2, RefreshCw, Loader2, ArrowLeft, ShieldAlert, ExternalLink } from 'lucide-react';
 import { api, setToken } from '../lib/api';
 import { isSupabaseAuthConfigured, supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -8,7 +10,7 @@ import { useToast } from '../context/ToastContext';
 
 export default function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
-  const email = searchParams.get('email') || '';
+  const email = searchParams.get('email') || localStorage.getItem('soulscript_verify_email') || '';
   const navigate = useNavigate();
   const { updateUser } = useAuth();
   const { showToast } = useToast();
@@ -89,21 +91,26 @@ export default function VerifyEmailPage() {
     };
   }, [searchParams]);
 
-  // 2. Original "waiting for confirmation" tab:
-  //    - Polls every 3s using its one-time pollSecret
-  //    - As soon as email is confirmed, auto-signs in and opens /dashboard on THAT exact page!
+  // 2. Original "waiting for confirmation" tab (AND Android APK):
+  //    - Uses localStorage so switching to Gmail on Android never loses pollSecret
+  //    - Checks immediately on mount, on app resume (appStateChange), on tab focus,
+  //      and every 3s while visible → auto-opens /dashboard as soon as confirmed!
   useEffect(() => {
     if (status !== 'waiting' || !email) return;
-    const pollSecret = sessionStorage.getItem('soulscript_verify_poll');
+    const pollSecret = localStorage.getItem('soulscript_verify_poll');
     if (!pollSecret) return;
 
     let cancelled = false;
-    const intervalId = window.setInterval(async () => {
-      if (cancelled) return;
+    let checking = false;
+
+    const checkNow = async () => {
+      if (cancelled || checking) return;
+      checking = true;
       try {
         const res = await api.checkConfirmation(email, pollSecret);
         if (!cancelled && res?.confirmed && res?.token && res?.user) {
-          sessionStorage.removeItem('soulscript_verify_poll');
+          localStorage.removeItem('soulscript_verify_poll');
+          localStorage.removeItem('soulscript_verify_email');
           setToken(res.token);
           updateUser(res.user);
           showToast(`Email confirmed! Welcome, ${res.user.displayName}.`, 'success');
@@ -111,12 +118,35 @@ export default function VerifyEmailPage() {
         }
       } catch {
         // Continue waiting quietly
+      } finally {
+        checking = false;
       }
-    }, 3000);
+    };
+
+    checkNow();
+    const intervalId = window.setInterval(checkNow, 3000);
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') checkNow();
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+    window.addEventListener('focus', checkNow);
+
+    let appStateHandle = null;
+    if (Capacitor.isNativePlatform()) {
+      CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) checkNow();
+      }).then((h) => {
+        appStateHandle = h;
+      });
+    }
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisible);
+      window.removeEventListener('focus', checkNow);
+      appStateHandle?.remove?.();
     };
   }, [status, email, navigate, showToast, updateUser]);
 
@@ -154,8 +184,17 @@ export default function VerifyEmailPage() {
             </h1>
             <p className="text-sm text-muted leading-relaxed">
               Your email has been verified and this confirmation link is now invalid for security.
-              Please close this page and return to your <span className="font-semibold text-ink">SoulScript</span> page — your dashboard is opening there automatically.
+              Please close this page and return to your <span className="font-semibold text-ink">SoulScript</span> app or tab — your dashboard is opening there automatically.
             </p>
+            {!Capacitor.isNativePlatform() && (
+              <a
+                href="soulscript://auth/confirmed"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 text-sm font-semibold text-white hover:bg-accent-hover transition-colors"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open SoulScript App
+              </a>
+            )}
           </>
         ) : status === 'used' ? (
           <>
