@@ -38,6 +38,29 @@ export default function AuthPage() {
 
   // Capture Supabase password recovery access_token when user clicks the reset email link
   useEffect(() => {
+    const hashStr = window.location.hash.replace(/^#/, '');
+    const hashParams = new URLSearchParams(hashStr);
+    const hashError = hashParams.get('error') || hashParams.get('error_code');
+    const searchError = searchParams.get('error') || searchParams.get('error_code');
+
+    if ((searchParams.get('mode') === 'reset' || hashParams.get('type') === 'recovery') && (hashError || searchError)) {
+      const desc =
+        hashParams.get('error_description') ||
+        searchParams.get('error_description') ||
+        'This password reset link has expired or already been used. Please request a new one.';
+      showToast(desc.replace(/\+/g, ' '), 'error');
+      setMode('forgot');
+      window.history.replaceState({}, document.title, '/auth?mode=forgot');
+      return;
+    }
+
+    // Grab access_token immediately if still present in URL hash
+    const hashToken = hashParams.get('access_token');
+    if (hashToken && (hashParams.get('type') === 'recovery' || searchParams.get('mode') === 'reset')) {
+      setResetToken(hashToken);
+      setMode('reset');
+    }
+
     if (!isSupabaseAuthConfigured || !supabase) return;
     if (
       mode !== 'reset' &&
@@ -45,6 +68,16 @@ export default function AuthPage() {
       searchParams.get('mode') !== 'reset'
     ) {
       return;
+    }
+
+    const code = searchParams.get('code');
+    if (code) {
+      supabase.auth.exchangeCodeForSession(code).then(({ data }) => {
+        if (data?.session?.access_token) {
+          setResetToken(data.session.access_token);
+          setMode('reset');
+        }
+      }).catch(() => {});
     }
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
@@ -64,7 +97,7 @@ export default function AuthPage() {
     return () => {
       sub?.subscription?.unsubscribe();
     };
-  }, [mode, searchParams]);
+  }, [mode, searchParams, showToast]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -173,18 +206,24 @@ export default function AuthPage() {
 
   const handleReset = async (e) => {
     e.preventDefault();
-    if (!resetToken) {
-      showToast('Reset link is missing or expired. Please request a new reset email.', 'error');
-      setMode('forgot');
-      return;
-    }
     if (newPassword !== confirmPassword) {
       showToast('Passwords do not match.', 'error');
       return;
     }
     setSubmitting(true);
     try {
-      const res = await api.resetPassword({ accessToken: resetToken, password: newPassword });
+      let tokenToUse = resetToken;
+      if (!tokenToUse && isSupabaseAuthConfigured && supabase) {
+        const { data } = await supabase.auth.getSession();
+        tokenToUse = data?.session?.access_token || '';
+      }
+      if (!tokenToUse) {
+        showToast('Reset link is missing or expired. Please request a new reset email.', 'error');
+        setMode('forgot');
+        return;
+      }
+
+      const res = await api.resetPassword({ accessToken: tokenToUse, password: newPassword });
       if (isSupabaseAuthConfigured && supabase) {
         await supabase.auth.signOut().catch(() => {});
       }

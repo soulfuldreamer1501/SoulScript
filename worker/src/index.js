@@ -632,7 +632,7 @@ app.post('/api/auth/reset-password', async (c) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    await supabase
+    const { error: updErr } = await supabase
       .from('users')
       .update({
         password_hash: passwordHash,
@@ -641,6 +641,10 @@ app.post('/api/auth/reset-password', async (c) => {
         updated_at: new Date().toISOString(),
       })
       .eq('id', user.id);
+
+    if (updErr) {
+      return c.json({ error: `Could not update password: ${updErr.message}` }, 500);
+    }
 
     try {
       await supabase.auth.admin.updateUserById(authData.user.id, { password });
