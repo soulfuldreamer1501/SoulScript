@@ -61,8 +61,9 @@ Copy the example env files:
 cp server/.env.example server/.env
 cp client/.env.example client/.env
 ```
-In `server/.env`, replace `JWT_SECRET` with a long random string.
-To enable Gemini grammar correction, set `GEMINI_API_KEY` in `server/.env`. The optional `GEMINI_MODEL` variable defaults to `gemini-2.5-flash`.
+In `server/.env`, replace `JWT_SECRET` with a long random string. To enable Gemini grammar correction when running the Express server locally, set `GRAMMAR_KEY` there.
+
+For the Cloudflare Worker API, set the `GRAMMAR_KEY` secret from the `worker` directory with `npx wrangler secret put GRAMMAR_KEY`, then deploy with `npm run deploy`. The optional `GEMINI_MODEL` variable defaults to `gemini-2.5-flash`.
 
 ### 3. Run the Backend & Frontend
 In terminal 1 (API on `http://localhost:5000`):
