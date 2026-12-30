@@ -21,6 +21,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { estimateReadingTime, renderStoryParagraphs } from '../lib/utils';
+import { runOfflineGrammarCheck } from '../lib/grammarRules';
 import { PageLoader } from '../components/LoadingSkeleton';
 
 export default function StoryEditorPage() {
@@ -220,6 +221,25 @@ export default function StoryEditorPage() {
           : 'Write a few words before checking grammar.',
         'info'
       );
+      return;
+    }
+
+    // Instant offline rule-based grammar check (<5ms, zero network delay!)
+    if (mode === 'grammar') {
+      const { corrected, changesCount } = runOfflineGrammarCheck(targetText);
+      if (changesCount === 0 || corrected === targetText) {
+        showToast('No obvious grammar or spelling mistakes found!', 'success');
+        return;
+      }
+      setAiModal({
+        mode: 'grammar',
+        original: targetText,
+        suggestion: corrected,
+        start: hasSelection ? selection.start : 0,
+        end: hasSelection ? selection.end : content.length,
+        isSelection: hasSelection,
+        changesCount,
+      });
       return;
     }
 
