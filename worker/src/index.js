@@ -812,6 +812,60 @@ app.get('/api/auth/me', async (c) => {
 
 app.post('/api/auth/logout', (c) => c.json({ message: 'Signed out successfully.' }));
 
+// Dynamically pick a Gemini model on the key that actually supports generateContent
+async function callGeminiWithAutoModel(apiKey, payload) {
+  const preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
+  let candidates = [...preferred];
+
+  // Try preferred models first; if any returns 404/400 (model unsupported), query ListModels
+  const tryModel = (model) =>
+    fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      }
+    );
+
+  let lastRes = null;
+  for (const model of candidates) {
+    lastRes = await tryModel(model);
+    if (lastRes.ok) return lastRes;
+    if (lastRes.status !== 404 && lastRes.status !== 429 && lastRes.status !== 400) return lastRes;
+  }
+
+  // Fallback: query ListModels dynamically for this exact API key
+  try {
+    const listRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (listRes.ok) {
+      const listData = await listRes.json();
+      const validModels = (listData.models || [])
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter(Boolean);
+
+      // Prefer flash models first, then any other generateContent model
+      validModels.sort((a, b) => {
+        const score = (n) => (n.includes('flash') ? 0 : n.includes('pro') ? 1 : 2);
+        return score(a) - score(b);
+      });
+
+      for (const model of validModels.slice(0, 4)) {
+        lastRes = await tryModel(model);
+        if (lastRes.ok) return lastRes;
+        if (lastRes.status !== 404 && lastRes.status !== 429) return lastRes;
+      }
+    }
+  } catch {
+    // ignore ListModels failure and return lastRes
+  }
+
+  return lastRes;
+}
+
 // ============================================================
 // GRAMMAR CORRECTION
 // ============================================================
@@ -848,32 +902,13 @@ STORY TEXT:
 ${parsed.data.text}
 """`;
 
-  const callGemini = (model) =>
-    fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0, maxOutputTokens: 16000 },
-        }),
-      }
-    );
+  const payload = JSON.stringify({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 16000 },
+  });
 
   try {
-    const models = [
-      String(c.env.GEMINI_MODEL || 'gemini-2.5-flash'),
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash',
-    ];
-    let response = null;
-    for (const model of models) {
-      response = await callGemini(model);
-      if (response.ok) break;
-      if (response.status !== 404 && response.status !== 429) break;
-    }
+    const response = await callGeminiWithAutoModel(apiKey, payload);
 
     if (!response || !response.ok) {
       const errBody = await response?.json().catch(() => null);
@@ -1108,19 +1143,15 @@ app.post('/api/stories/ai-assist', async (c) => {
   });
 
   try {
-    let res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }
-    );
-    if (res.status === 404) {
-      res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }
-      );
-    }
+    const res = await callGeminiWithAutoModel(apiKey, payload);
 
-    if (!res.ok) {
-      return c.json({ error: `AI service error (${res.status}). Please try again.` }, 502);
+    if (!res || !res.ok) {
+      const errBody = await res?.json().catch(() => null);
+      const detail = errBody?.error?.message || '';
+      return c.json(
+        { error: detail ? `Gemini error (${res?.status}): ${detail}` : `AI service error (${res?.status}).` },
+        502
+      );
     }
 
     const data = await res.json();
