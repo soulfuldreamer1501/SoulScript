@@ -10,7 +10,7 @@ const correctionSchema = z.object({
 });
 
 async function callGemini(model, text) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.grammarKey)}`;
   const prompt = `Correct grammar, spelling, punctuation, capitalization, and sentence flow in the story text below.
 
 Preserve the author's meaning, voice, tone, paragraph breaks, names, and any intentionally poetic or fictional language.
@@ -36,9 +36,9 @@ ${text}
 }
 
 router.post('/correct', requireAuth, async (req, res, next) => {
-  if (!env.geminiApiKey) {
+  if (!env.grammarKey) {
     return res.status(503).json({
-      error: 'Gemini grammar correction is not configured. Please set GEMINI_API_KEY on the server.',
+      error: 'Gemini grammar correction is not configured. Please set GRAMMAR_KEY on the server.',
     });
   }
 
