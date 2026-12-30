@@ -1,4 +1,4 @@
-const CACHE_NAME = 'soulscript-shell-v1';
+const CACHE_NAME = 'soulscript-shell-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -13,10 +13,16 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network-first strategy so stories, auth, and live updates are always fresh
+// Always fetch fresh HTML on app/page open so live updates appear immediately
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   if (event.request.url.includes('/api/')) return;
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request))
+    );
+    return;
+  }
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
   );
