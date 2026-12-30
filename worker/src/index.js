@@ -941,8 +941,8 @@ app.post('/api/grammar/correct', async (c) => {
   const sysPrompt =
     "Correct grammar, spelling, punctuation, capitalization, and sentence flow in the story text below. Preserve the author's voice, meaning, paragraph breaks, and language. Return ONLY the corrected text with no explanations or quotes.";
 
-  // 1. Try Groq (free, ultra-fast Llama 3.3 70B) if GROQ_API_KEY is set
-  const groqKey = String(c.env.GROQ_API_KEY || '').trim();
+  // 1. Try Groq (free, ultra-fast Llama 3.3 70B) if GRAMMAR_KEY_GROQ / GROQ_API_KEY is set
+  const groqKey = String(c.env.GRAMMAR_KEY_GROQ || c.env.GROQ_API_KEY || '').trim();
   if (groqKey) {
     try {
       const correctedText = await callGroq(groqKey, sysPrompt, text, 0.1);
@@ -1156,8 +1156,8 @@ app.post('/api/stories/ai-assist', async (c) => {
       ? `You are an expert literary editor for SoulScript. Enhance the selected text below to improve flow, clarity, rhythm, and vivid storytelling while strictly preserving the author's original meaning, perspective, tone, paragraph breaks, and language (English, Hindi, Hinglish, etc.). Avoid clichés or over-dramatic AI phrases. Return ONLY the improved text with no explanations, quotes, or markdown.`
       : `You are a careful proofreader for SoulScript. Fix ONLY spelling, grammar, punctuation, and awkward phrasing in the text below while strictly preserving the author's voice, meaning, paragraph breaks, and language (English, Hindi, Hinglish, etc.). Return ONLY the corrected text with no explanations, quotes, or markdown.`;
 
-  // 1. Try Groq (free, blazing-fast Llama 3.3 70B) when GROQ_API_KEY is set
-  const groqKey = String(c.env?.GROQ_API_KEY || '').trim();
+  // 1. Try Groq (free, blazing-fast Llama 3.3 70B) when GRAMMAR_KEY_GROQ / GROQ_API_KEY is set
+  const groqKey = String(c.env?.GRAMMAR_KEY_GROQ || c.env?.GROQ_API_KEY || '').trim();
   if (groqKey) {
     try {
       const result = await callGroq(groqKey, instruction, text, mode === 'enhance' ? 0.55 : 0.1);
