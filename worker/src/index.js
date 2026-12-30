@@ -823,10 +823,10 @@ app.post('/api/grammar/correct', async (c) => {
   const { error } = await requireUser(c);
   if (error) return error;
 
-  const apiKey = String(c.env.GRAMMAR_KEY || '').trim();
+  const apiKey = String(c.env.GRAMMAR_KEY || c.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return c.json({
-      error: 'Gemini grammar correction is not configured. Please set the GRAMMAR_KEY Worker secret.',
+      error: 'Gemini grammar correction is not configured. Please set GEMINI_API_KEY or GRAMMAR_KEY as a Worker secret.',
     }, 503);
   }
 
