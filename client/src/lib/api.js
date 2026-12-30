@@ -141,6 +141,10 @@ export const api = {
   toggleLike: (id) => request(`/stories/${id}/like`, { method: 'POST' }),
   toggleBookmark: (id) => request(`/stories/${id}/bookmark`, { method: 'POST' }),
 
+  // Grammar
+  correctGrammar: (text) =>
+    request('/grammar/correct', { method: 'POST', body: JSON.stringify({ text }) }),
+
   // Comments
   comments: (storyId) => request(`/comments/story/${storyId}`),
   postComment: (storyId, body) => request(`/comments/story/${storyId}`, { method: 'POST', body: JSON.stringify(body) }),
