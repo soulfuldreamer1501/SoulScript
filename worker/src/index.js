@@ -823,10 +823,10 @@ app.post('/api/grammar/correct', async (c) => {
   const { error } = await requireUser(c);
   if (error) return error;
 
-  const apiKey = String(c.env.GRAMMAR_KEY || c.env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(c.env.GRAMMAR_KEY || '').trim();
   if (!apiKey) {
     return c.json({
-      error: 'Gemini grammar correction is not configured. Please set GEMINI_API_KEY or GRAMMAR_KEY as a Worker secret.',
+      error: 'Gemini grammar correction is not configured. Please set the GRAMMAR_KEY Worker secret.',
     }, 503);
   }
 
@@ -862,15 +862,31 @@ ${parsed.data.text}
     );
 
   try {
-    const model = String(c.env.GEMINI_MODEL || 'gemini-2.5-flash');
-    let response = await callGemini(model);
-    if (response.status === 404) {
-      response = await callGemini('gemini-2.0-flash');
+    const models = [
+      String(c.env.GEMINI_MODEL || 'gemini-2.5-flash'),
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-1.5-flash',
+    ];
+    let response = null;
+    for (const model of models) {
+      response = await callGemini(model);
+      if (response.ok) break;
+      if (response.status !== 404 && response.status !== 429) break;
     }
 
-    if (!response.ok) {
-      console.error('[Gemini grammar correction failed]', response.status);
-      return c.json({ error: 'Gemini could not correct the text right now. Please try again.' }, 502);
+    if (!response || !response.ok) {
+      const errBody = await response?.json().catch(() => null);
+      const detail = errBody?.error?.message || '';
+      console.error('[Gemini grammar correction failed]', response?.status, detail);
+      return c.json(
+        {
+          error: detail
+            ? `Gemini error (${response?.status}): ${detail}`
+            : `Gemini could not correct the text right now (HTTP ${response?.status || 'unknown'}).`,
+        },
+        502
+      );
     }
 
     const data = await response.json();
@@ -1074,9 +1090,9 @@ app.post('/api/stories/ai-assist', async (c) => {
     return c.json({ error: 'Please select a smaller section (up to 20,000 characters) for AI assistance.' }, 400);
   }
 
-  const apiKey = c.env?.GEMINI_API_KEY || c.env?.GRAMMAR_KEY;
+  const apiKey = String(c.env?.GRAMMAR_KEY || '').trim();
   if (!apiKey) {
-    return c.json({ error: 'AI writing assistant is not configured yet.' }, 503);
+    return c.json({ error: 'AI writing assistant is not configured. Please set the GRAMMAR_KEY Worker secret.' }, 503);
   }
 
   const instruction =
