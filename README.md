@@ -11,6 +11,7 @@ Built with **React 18 + Vite + Tailwind CSS + React Router** on the frontend and
 - **Authentication & Accounts**: Sign up with unique username/email/password, login with username or email, Continue with Google flow, forgot/reset password, JWT sessions, bcrypt password hashing, logout.
 - **Discovery Homepage**: Editor's spotlight, Trending / Recently Published / Most Liked tabs, Recommended stories, Popular writers, Categories strip, Trending tags, and live search.
 - **Distraction-Free Story Editor**: Title, description, plain text editor, 13 categories, up to 8 tags, live word count & reading time, Save as Draft, Preview before publishing, Publish, Edit, and Delete (owner-only).
+- **Gemini Grammar Correction**: Correct story text grammar, spelling, punctuation, and sentence flow with Gemini, then review and apply the suggestions.
 - **Comfortable Reading Page**: Editorial serif typography (`Newsreader` & `Source Serif 4`), optimal line width, publication date, reading time, read count, Like, Bookmark, Share modal (copy link, X, WhatsApp, native share), Follow writer, nested Comments & Replies, and More from the same author.
 - **Public Profiles**: Avatar/monogram, display name, `@username`, bio, story/follower/following counts, Published stories, private Drafts (owner only), Liked & Bookmarked shelves (private unless made public), and Edit Profile modal.
 - **Search & Filters**: Search by title, story content, username, category, or tags. Filter & sort by Most Popular, Most Recent, Most Liked, or Most Commented.
@@ -61,6 +62,7 @@ cp server/.env.example server/.env
 cp client/.env.example client/.env
 ```
 In `server/.env`, replace `JWT_SECRET` with a long random string.
+To enable Gemini grammar correction, set `GEMINI_API_KEY` in `server/.env`. The optional `GEMINI_MODEL` variable defaults to `gemini-2.5-flash`.
 
 ### 3. Run the Backend & Frontend
 In terminal 1 (API on `http://localhost:5000`):

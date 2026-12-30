@@ -10,6 +10,10 @@ import {
   Plus,
   Clock,
   FileText,
+  Sparkles,
+  LoaderCircle,
+  Check,
+  Undo2,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -34,6 +38,8 @@ export default function StoryEditorPage() {
   const [preview, setPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [correctingGrammar, setCorrectingGrammar] = useState(false);
+  const [grammarSuggestion, setGrammarSuggestion] = useState('');
   const [currentStatus, setCurrentStatus] = useState('draft');
 
   useEffect(() => {
@@ -101,6 +107,35 @@ export default function StoryEditorPage() {
 
   const removeTag = (tag) => {
     setTags((prev) => prev.filter((t) => t !== tag));
+  };
+
+  const handleCorrectGrammar = async () => {
+    if (!content.trim()) {
+      showToast('Write something before checking grammar.', 'error');
+      return;
+    }
+
+    setCorrectingGrammar(true);
+    setGrammarSuggestion('');
+    try {
+      const data = await api.correctGrammar(content);
+      if (data.correctedText === content) {
+        showToast('Your story looks grammatically clear.', 'success');
+      } else {
+        setGrammarSuggestion(data.correctedText);
+        showToast('Gemini found changes you can review.', 'info');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setCorrectingGrammar(false);
+    }
+  };
+
+  const applyGrammarSuggestion = () => {
+    setContent(grammarSuggestion);
+    setGrammarSuggestion('');
+    showToast('Grammar corrections applied.', 'success');
   };
 
   const handleSave = async (status) => {
@@ -353,6 +388,55 @@ export default function StoryEditorPage() {
 
           {/* Plain Text Writing Canvas */}
           <div className="rounded-3xl border border-line bg-surface p-6 sm:p-8 shadow-card">
+            <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted">Story text</span>
+              <button
+                type="button"
+                onClick={handleCorrectGrammar}
+                disabled={correctingGrammar || !content.trim()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {correctingGrammar ? (
+                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {correctingGrammar ? 'Checking grammar…' : 'Correct grammar with Gemini'}
+              </button>
+            </div>
+
+            {grammarSuggestion && (
+              <div className="mb-5 rounded-2xl border border-accent/30 bg-accent-soft/40 p-4">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Gemini suggested corrections</p>
+                    <p className="mt-0.5 text-xs text-muted">Review the result before replacing your draft.</p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGrammarSuggestion('')}
+                      className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-muted hover:text-ink"
+                    >
+                      <Undo2 className="h-3 w-3" />
+                      Keep original
+                    </button>
+                    <button
+                      type="button"
+                      onClick={applyGrammarSuggestion}
+                      className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover"
+                    >
+                      <Check className="h-3 w-3" />
+                      Apply
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-72 overflow-y-auto whitespace-pre-line rounded-xl border border-line bg-paper p-4 font-reading text-sm leading-relaxed text-ink">
+                  {grammarSuggestion}
+                </div>
+              </div>
+            )}
+
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}

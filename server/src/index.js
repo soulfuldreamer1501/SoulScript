@@ -9,6 +9,7 @@ import storyRoutes from './routes/stories.js';
 import commentRoutes from './routes/comments.js';
 import userRoutes from './routes/users.js';
 import categoryRoutes from './routes/categories.js';
+import grammarRoutes from './routes/grammar.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -60,6 +61,14 @@ const authLimiter = rateLimit({
   message: { error: 'Too many requests. Please wait a moment and try again.' },
 });
 
+const grammarLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many grammar checks. Please wait a moment and try again.' },
+});
+
 const healthHandler = (_req, res) => {
   res.status(200).json({ status: 'online', service: 'SoulScript API', driver: env.dbDriver });
 };
@@ -72,6 +81,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/stories', storyRoutes);
 app.use('/api/comments', commentRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/grammar', grammarLimiter, grammarRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
