@@ -1058,6 +1058,68 @@ app.get('/api/stories', async (c) => {
   return c.json({ total: enriched.length, stories: enriched.slice(0, limit) });
 });
 
+// AI Writing Assistant (Fix Grammar / Enhance with AI) using Gemini API
+app.post('/api/stories/ai-assist', async (c) => {
+  const { error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const text = String(body?.text || '').trim();
+  const mode = body?.mode === 'enhance' ? 'enhance' : 'grammar';
+
+  if (text.length < 3) {
+    return c.json({ error: 'Select or write at least a few words first.' }, 400);
+  }
+  if (text.length > 20000) {
+    return c.json({ error: 'Please select a smaller section (up to 20,000 characters) for AI assistance.' }, 400);
+  }
+
+  const apiKey = c.env?.GEMINI_API_KEY || c.env?.GRAMMAR_KEY;
+  if (!apiKey) {
+    return c.json({ error: 'AI writing assistant is not configured yet.' }, 503);
+  }
+
+  const instruction =
+    mode === 'enhance'
+      ? `You are an expert literary editor for SoulScript. Enhance the selected text below to improve flow, clarity, rhythm, and vivid storytelling while strictly preserving the author's original meaning, perspective, tone, paragraph breaks, and language (English, Hindi, Hinglish, etc.). Avoid clichés or over-dramatic AI phrases. Return ONLY the improved text with no explanations, quotes, or markdown.`
+      : `You are a careful proofreader for SoulScript. Fix ONLY spelling, grammar, punctuation, and awkward phrasing in the text below while strictly preserving the author's voice, meaning, paragraph breaks, and language (English, Hindi, Hinglish, etc.). Return ONLY the corrected text with no explanations, quotes, or markdown.`;
+
+  const payload = JSON.stringify({
+    contents: [{ parts: [{ text: `${instruction}\n\nTEXT:\n${text}` }] }],
+    generationConfig: {
+      temperature: mode === 'enhance' ? 0.55 : 0.1,
+    },
+  });
+
+  try {
+    let res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }
+    );
+    if (res.status === 404) {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }
+      );
+    }
+
+    if (!res.ok) {
+      return c.json({ error: `AI service error (${res.status}). Please try again.` }, 502);
+    }
+
+    const data = await res.json();
+    const result = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!result) {
+      return c.json({ error: 'AI could not generate a suggestion for this text. Please try again.' }, 502);
+    }
+
+    return c.json({ result, mode });
+  } catch (err) {
+    console.warn('[AI Assist error]', err?.message || err);
+    return c.json({ error: 'Could not reach AI service. Please try again.' }, 502);
+  }
+});
+
 app.get('/api/stories/:idOrSlug', async (c) => {
   const viewer = await getAuthUser(c);
   const viewerId = viewer?.id || null;

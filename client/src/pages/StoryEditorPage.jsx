@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Eye,
@@ -12,6 +12,8 @@ import {
   FileText,
   Sparkles,
   LoaderCircle,
+  CheckCheck,
+  Loader2,
   Check,
   Undo2,
 } from 'lucide-react';
@@ -41,6 +43,12 @@ export default function StoryEditorPage() {
   const [correctingGrammar, setCorrectingGrammar] = useState(false);
   const [grammarSuggestion, setGrammarSuggestion] = useState('');
   const [currentStatus, setCurrentStatus] = useState('draft');
+
+  // AI Grammar & Enhance state
+  const textareaRef = useRef(null);
+  const [selection, setSelection] = useState({ start: 0, end: 0, text: '' });
+  const [aiLoading, setAiLoading] = useState(''); // '' | 'grammar' | 'enhance'
+  const [aiModal, setAiModal] = useState(null); // { mode, original, suggestion, start, end, isSelection }
 
   useEffect(() => {
     let active = true;
@@ -191,6 +199,63 @@ export default function StoryEditorPage() {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  };
+
+  const syncSelection = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart || 0;
+    const end = el.selectionEnd || 0;
+    const selectedText = end > start ? el.value.slice(start, end) : '';
+    setSelection({ start, end, text: selectedText });
+  };
+
+  const runAiAssist = async (mode) => {
+    const hasSelection = selection.text.trim().length > 0;
+    const targetText = hasSelection ? selection.text : content;
+    if (targetText.trim().length < 3) {
+      showToast(
+        mode === 'enhance'
+          ? 'Select a sentence or write a few words first.'
+          : 'Write a few words before checking grammar.',
+        'info'
+      );
+      return;
+    }
+
+    setAiLoading(mode);
+    try {
+      const res = await api.aiAssist({ text: targetText, mode });
+      setAiModal({
+        mode,
+        original: targetText,
+        suggestion: res.result,
+        start: hasSelection ? selection.start : 0,
+        end: hasSelection ? selection.end : content.length,
+        isSelection: hasSelection,
+      });
+    } catch (err) {
+      showToast(err.message || 'AI request failed. Please try again.', 'error');
+    } finally {
+      setAiLoading('');
+    }
+  };
+
+  const applyAiSuggestion = () => {
+    if (!aiModal) return;
+    if (aiModal.isSelection) {
+      const next =
+        content.slice(0, aiModal.start) + aiModal.suggestion + content.slice(aiModal.end);
+      setContent(next);
+    } else {
+      setContent(aiModal.suggestion);
+    }
+    setSelection({ start: 0, end: 0, text: '' });
+    setAiModal(null);
+    showToast(
+      aiModal.mode === 'enhance' ? 'Selection enhanced!' : 'Grammar corrections applied!',
+      'success'
+    );
   };
 
   if (loading) return <PageLoader />;
@@ -386,6 +451,54 @@ export default function StoryEditorPage() {
             </div>
           </div>
 
+          {/* AI Writing Assistant Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 shadow-sm">
+            <div className="flex items-center gap-2 text-xs text-muted">
+              <Sparkles className="h-4 w-4 text-accent shrink-0" />
+              {selection.text.trim() ? (
+                <span className="font-medium text-ink">
+                  {selection.text.trim().split(/\s+/).length} words selected — ready for AI
+                </span>
+              ) : (
+                <span>Select any sentence to enhance it, or check your full story grammar.</span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={Boolean(aiLoading) || !content.trim()}
+                onClick={() => runAiAssist('grammar')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3.5 py-1.5 text-xs font-semibold text-ink hover:border-accent hover:text-accent disabled:opacity-45 transition-colors"
+              >
+                {aiLoading === 'grammar' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCheck className="h-3.5 w-3.5 text-accent" />
+                )}
+                <span>{selection.text.trim() ? 'Fix Selected Grammar' : 'Fix Grammar'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(aiLoading) || !content.trim()}
+                onClick={() => runAiAssist('enhance')}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all disabled:opacity-45 ${
+                  selection.text.trim()
+                    ? 'bg-accent text-white hover:bg-accent-hover shadow-sm'
+                    : 'border border-accent/40 bg-accent-soft text-accent hover:bg-accent hover:text-white'
+                }`}
+              >
+                {aiLoading === 'enhance' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>{selection.text.trim() ? 'Enhance Selection' : 'Enhance with AI'}</span>
+              </button>
+            </div>
+          </div>
+
           {/* Plain Text Writing Canvas */}
           <div className="rounded-3xl border border-line bg-surface p-6 sm:p-8 shadow-card">
             <div className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-4">
@@ -438,12 +551,95 @@ export default function StoryEditorPage() {
             )}
 
             <textarea
+              ref={textareaRef}
               value={content}
               onChange={(e) => setContent(e.target.value)}
+              onSelect={syncSelection}
+              onKeyUp={syncSelection}
+              onMouseUp={syncSelection}
+              onTouchEnd={syncSelection}
               rows={18}
               placeholder="Once upon a quiet evening…&#10;&#10;Press Enter twice to start a new paragraph."
               className="w-full bg-transparent font-reading text-lg leading-[1.88] text-ink placeholder:text-muted/45 focus:outline-none resize-y min-h-[380px]"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Original vs AI Suggestion Review Modal */}
+      {aiModal && (
+        <div
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+          onClick={() => setAiModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-fade-up w-full max-w-3xl rounded-3xl border border-line bg-surface p-6 sm:p-7 shadow-lift space-y-5 max-h-[88vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                  {aiModal.mode === 'enhance' ? (
+                    <Sparkles className="h-4 w-4" />
+                  ) : (
+                    <CheckCheck className="h-4 w-4" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="font-display text-2xl font-semibold text-ink">
+                    {aiModal.mode === 'enhance' ? 'Enhanced with AI' : 'Grammar Check'}
+                  </h3>
+                  <p className="text-xs text-muted">
+                    {aiModal.isSelection ? 'Review changes for your selected text' : 'Review changes for your story'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiModal(null)}
+                className="rounded-full p-2 text-muted hover:bg-elevated hover:text-ink"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2 overflow-y-auto flex-1 pr-1">
+              <div className="rounded-2xl border border-line bg-paper p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
+                  Original
+                </p>
+                <p className="font-reading text-sm leading-relaxed text-muted whitespace-pre-wrap">
+                  {aiModal.original}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-accent/40 bg-accent-soft/40 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-accent mb-2">
+                  AI Suggestion
+                </p>
+                <p className="font-reading text-sm leading-relaxed text-ink whitespace-pre-wrap">
+                  {aiModal.suggestion}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-line">
+              <button
+                type="button"
+                onClick={() => setAiModal(null)}
+                className="rounded-full px-4 py-2 text-sm font-medium text-muted hover:text-ink"
+              >
+                Keep Original
+              </button>
+              <button
+                type="button"
+                onClick={applyAiSuggestion}
+                className="inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-white hover:bg-accent-hover transition-colors"
+              >
+                <Check className="h-4 w-4" />
+                Apply Change
+              </button>
+            </div>
           </div>
         </div>
       )}

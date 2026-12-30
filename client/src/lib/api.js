@@ -136,6 +136,7 @@ export const api = {
   myStories: () => request('/stories/mine'),
   story: (idOrSlug) => request(`/stories/${encodeURIComponent(idOrSlug)}`),
   createStory: (body) => request('/stories', { method: 'POST', body: JSON.stringify(body) }),
+  aiAssist: (body) => request('/stories/ai-assist', { method: 'POST', body: JSON.stringify(body) }),
   updateStory: (id, body) => request(`/stories/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteStory: (id) => request(`/stories/${id}`, { method: 'DELETE' }),
   toggleLike: (id) => request(`/stories/${id}/like`, { method: 'POST' }),
