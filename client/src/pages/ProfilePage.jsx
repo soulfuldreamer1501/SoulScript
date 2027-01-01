@@ -167,8 +167,16 @@ export default function ProfilePage() {
 
   const { profile, community, isOwner, publishedStories, drafts, canSeeLikes, likedStories, canSeeBookmarks, bookmarkedStories } = data;
 
+  const publicStories = publishedStories.filter((s) => (s.visibility || 'public') === 'public');
+  const communityOnlyStories = publishedStories.filter((s) => s.visibility === 'community');
+  const canSeeCommunityTab =
+    isOwner || community?.membershipStatus === 'approved' || communityOnlyStories.length > 0;
+
   const tabs = [
-    { id: 'published', label: 'Published', count: publishedStories.length, icon: BookOpen },
+    { id: 'published', label: 'Published', count: publicStories.length, icon: BookOpen },
+    ...(canSeeCommunityTab
+      ? [{ id: 'community', label: 'Community', count: communityOnlyStories.length, icon: Users }]
+      : []),
     ...(isOwner ? [{ id: 'drafts', label: 'Drafts', count: drafts.length, icon: FileText }] : []),
     { id: 'likes', label: 'Liked', count: canSeeLikes ? likedStories.length : null, icon: Heart, locked: !canSeeLikes },
     { id: 'bookmarks', label: 'Bookmarks', count: canSeeBookmarks ? bookmarkedStories.length : null, icon: Bookmark, locked: !canSeeBookmarks },
@@ -176,7 +184,9 @@ export default function ProfilePage() {
 
   const activeStories =
     tab === 'published'
-      ? publishedStories
+      ? publicStories
+      : tab === 'community'
+      ? communityOnlyStories
       : tab === 'drafts'
       ? drafts
       : tab === 'likes'
@@ -356,19 +366,21 @@ export default function ProfilePage() {
           <h3 className="font-display text-2xl font-semibold text-ink">
             {tab === 'drafts'
               ? 'No drafts saved'
+              : tab === 'community'
+              ? 'No community stories yet'
               : tab === 'published'
               ? 'No published stories yet'
               : tab === 'likes'
               ? 'No liked stories yet'
               : 'No bookmarks yet'}
           </h3>
-          {isOwner && (tab === 'drafts' || tab === 'published') && (
+          {isOwner && (tab === 'drafts' || tab === 'published' || tab === 'community') && (
             <Link
-              to="/write"
+              to={tab === 'community' ? '/write?visibility=community' : '/write'}
               className="mt-5 inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white hover:bg-accent-hover"
             >
               <PenLine className="h-4 w-4" />
-              Write your first story
+              {tab === 'community' ? 'Share to community' : 'Write your first story'}
             </Link>
           )}
         </div>

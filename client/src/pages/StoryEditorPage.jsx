@@ -29,6 +29,7 @@ import VoiceNotePlayer from '../components/VoiceNotePlayer';
 export default function StoryEditorPage() {
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit');
+  const initialVisibility = searchParams.get('visibility') === 'community' ? 'community' : 'public';
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -46,7 +47,7 @@ export default function StoryEditorPage() {
   const [correctingGrammar, setCorrectingGrammar] = useState(false);
   const [grammarSuggestion, setGrammarSuggestion] = useState('');
   const [currentStatus, setCurrentStatus] = useState('draft');
-  const [visibility, setVisibility] = useState('public'); // public | community
+  const [visibility, setVisibility] = useState(initialVisibility); // public | community
   const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
   const [voiceNoteDuration, setVoiceNoteDuration] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -191,12 +192,14 @@ export default function StoryEditorPage() {
       setCurrentStatus(res.story.status);
       showToast(
         status === 'published'
-          ? 'Your story is now live on SoulScript!'
+          ? visibility === 'community'
+            ? 'Shared privately with your community!'
+            : 'Your story is now live on SoulScript!'
           : 'Draft saved safely.',
         'success'
       );
       if (status === 'published') {
-        navigate(`/story/${res.story.slug}`);
+        navigate(visibility === 'community' ? '/community?tab=feed' : `/story/${res.story.slug}`);
       } else if (!editId) {
         navigate(`/write?edit=${res.story.id}`, { replace: true });
       }
