@@ -16,6 +16,7 @@ import {
   Loader2,
   Check,
   Undo2,
+  Users,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -48,6 +49,8 @@ export default function StoryEditorPage() {
   const [grammarSuggestion, setGrammarSuggestion] = useState('');
   const [currentStatus, setCurrentStatus] = useState('draft');
   const [visibility, setVisibility] = useState(initialVisibility); // public | community
+  const [myCommunity, setMyCommunity] = useState(null);
+  const [communityChecked, setCommunityChecked] = useState(false);
   const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
   const [voiceNoteDuration, setVoiceNoteDuration] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -62,8 +65,15 @@ export default function StoryEditorPage() {
     let active = true;
     async function load() {
       try {
-        const catData = await api.categories();
-        if (active) setCategories(catData.categories || []);
+        const [catData, commData] = await Promise.all([
+          api.categories(),
+          api.myCommunityData().catch(() => null),
+        ]);
+        if (active) {
+          setCategories(catData.categories || []);
+          setMyCommunity(commData?.myCommunity || null);
+          setCommunityChecked(true);
+        }
 
         if (editId) {
           const data = await api.story(editId);
@@ -169,6 +179,11 @@ export default function StoryEditorPage() {
 
     if (voiceBusy) {
       showToast('Finish or cancel your voice note recording before saving.', 'info');
+      return;
+    }
+    if (visibility === 'community' && !myCommunity) {
+      showToast('Please create your community first to share community-only stories.', 'info');
+      navigate('/community?tab=mine');
       return;
     }
 
@@ -517,6 +532,32 @@ export default function StoryEditorPage() {
               )}
             </div>
           </div>
+
+          {/* Prompt user to create a community first if they chose Community Only */}
+          {visibility === 'community' && communityChecked && !myCommunity && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent-soft/50 px-5 py-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+                  <Users className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-ink">
+                    Create your community first
+                  </p>
+                  <p className="text-xs text-muted mt-0.5">
+                    You don’t have a community yet. Start one so approved members can read this story.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/community?tab=mine')}
+                className="rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover transition-colors shadow-sm shrink-0"
+              >
+                Create Community
+              </button>
+            </div>
+          )}
 
           {/* Voice Note Recorder */}
           <VoiceNoteRecorder

@@ -170,6 +170,7 @@ export const api = {
   myCommunityData: () => request('/communities/mine'),
   createCommunity: (body) => request('/communities', { method: 'POST', body: JSON.stringify(body) }),
   updateCommunity: (body) => request('/communities/mine', { method: 'PUT', body: JSON.stringify(body) }),
+  deleteCommunity: () => request('/communities/mine', { method: 'DELETE' }),
   requestJoinCommunity: (id) => request(`/communities/${encodeURIComponent(id)}/request`, { method: 'POST' }),
   leaveCommunity: (id) => request(`/communities/${encodeURIComponent(id)}/leave`, { method: 'DELETE' }),
   respondCommunityRequest: (userId, action) =>

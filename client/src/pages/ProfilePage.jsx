@@ -240,7 +240,6 @@ export default function ProfilePage() {
                   <div className="flex items-center gap-2 text-xs">
                     <Users className="h-3.5 w-3.5 text-accent shrink-0" />
                     <span className="font-semibold text-ink">{community.name}</span>
-                    <span className="text-muted">· {community.membersCount} members</span>
                   </div>
                   <button
                     type="button"

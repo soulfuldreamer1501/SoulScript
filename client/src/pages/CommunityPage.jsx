@@ -11,6 +11,7 @@ import {
   Sparkles,
   PenLine,
   Pencil,
+  Trash2,
   UserMinus,
   BookOpen,
 } from 'lucide-react';
@@ -165,6 +166,29 @@ export default function CommunityPage() {
       showToast(err.message, 'error');
     } finally {
       setBusyId('');
+    }
+  };
+
+  const handleDeleteCommunity = async () => {
+    if (
+      !window.confirm(
+        'Delete your community permanently? All members and pending join requests will be removed.'
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.deleteCommunity();
+      setName('');
+      setDescription('');
+      setEditing(false);
+      showToast('Community deleted.', 'info');
+      await loadAll(search.trim());
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -546,6 +570,17 @@ export default function CommunityPage() {
                     <PenLine className="h-3.5 w-3.5" />
                     Post to community
                   </Link>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleDeleteCommunity}
+                    title="Delete community"
+                    aria-label="Delete community"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50 transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
                 </div>
               </div>
 

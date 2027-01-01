@@ -2320,6 +2320,31 @@ app.put('/api/communities/mine', async (c) => {
   return c.json({ community: enrichCommunity(db, { ...existing, ...updates }, user.id) });
 });
 
+// Delete my community (owner only; cascades community_members)
+app.delete('/api/communities/mine', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase
+    .from('communities')
+    .select('id')
+    .eq('owner_id', user.id)
+    .maybeSingle();
+
+  if (!existing) {
+    return c.json({ error: 'You do not have a community to delete.' }, 404);
+  }
+
+  const { error: delErr } = await supabase
+    .from('communities')
+    .delete()
+    .eq('id', existing.id);
+
+  if (delErr) return c.json({ error: delErr.message }, 500);
+  return c.json({ message: 'Community deleted successfully.' });
+});
+
 // Request to join a community
 app.post('/api/communities/:id/request', async (c) => {
   const { user, error } = await requireUser(c);
