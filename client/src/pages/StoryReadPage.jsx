@@ -352,6 +352,7 @@ export default function StoryReadPage() {
             template={storyTemplate}
             font={storyFont}
             fontSizePx={storyFontSize.px}
+            shapeId={savedStyle?.shapeId || 'rect'}
             dropCap
           />
         </div>

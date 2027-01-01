@@ -264,6 +264,60 @@ export const FONT_SIZE_PRESETS = [
   { id: 'xl', label: 'XL', px: 26 },
 ];
 
+export const PAGE_SHAPES = [
+  {
+    id: 'rect',
+    name: 'Classic',
+    tagline: 'Clean standard sheet',
+    className: 'shape-rect',
+    previewStyle: { borderRadius: '8px' },
+  },
+  {
+    id: 'leaf-shape',
+    name: 'Leaf',
+    tagline: 'Organic curved leaf silhouette',
+    className: 'shape-leaf',
+    previewStyle: { borderRadius: '20px 3px 20px 3px' },
+  },
+  {
+    id: 'book-shape',
+    name: 'Book Page',
+    tagline: 'Bound spine & layered pages',
+    className: 'shape-book',
+    previewStyle: {
+      borderRadius: '3px 14px 14px 3px',
+      borderLeftWidth: '4px',
+    },
+  },
+  {
+    id: 'scroll-shape',
+    name: 'Historical Scroll',
+    tagline: 'Rolled antique manuscript rods',
+    className: 'shape-scroll',
+    previewStyle: { borderRadius: '4px' },
+  },
+  {
+    id: 'arch-shape',
+    name: 'Cathedral Arch',
+    tagline: 'Storybook arched window top',
+    className: 'shape-arch',
+    previewStyle: { borderRadius: '26px 26px 4px 4px' },
+  },
+  {
+    id: 'ticket-shape',
+    name: 'Notched Folio',
+    tagline: 'Vintage cut-corner manuscript',
+    className: 'shape-ticket',
+    previewStyle: {
+      clipPath: 'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)',
+    },
+  },
+];
+
+export function getShapeById(id) {
+  return PAGE_SHAPES.find((s) => s.id === id) || PAGE_SHAPES[0];
+}
+
 export const DEFAULT_SAMPLE_STORY = {
   id: 'sample-lantern',
   slug: '',
@@ -300,7 +354,7 @@ export function getFontById(id) {
 
 const STORY_STYLES_KEY = 'soulscript_story_styles_v1';
 
-export function saveStoryStyle(keys, { templateId, fontId, fontSizeId }) {
+export function saveStoryStyle(keys, { templateId, fontId, fontSizeId, shapeId }) {
   try {
     const raw = localStorage.getItem(STORY_STYLES_KEY);
     const map = raw ? JSON.parse(raw) : {};
@@ -308,6 +362,7 @@ export function saveStoryStyle(keys, { templateId, fontId, fontSizeId }) {
       templateId: templateId || 'default',
       fontId: fontId || 'source-serif',
       fontSizeId: fontSizeId || 'md',
+      shapeId: shapeId || 'rect',
     };
     keys.filter(Boolean).forEach((k) => {
       map[k] = entry;
@@ -325,6 +380,7 @@ export function getStoryStyle(story) {
       templateId: story.templateId,
       fontId: story.fontId || getTemplateById(story.templateId).recommendedFont,
       fontSizeId: story.fontSizeId || 'md',
+      shapeId: story.shapeId || 'rect',
     };
   }
   try {

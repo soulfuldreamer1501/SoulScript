@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatDate, renderStoryParagraphs } from '../lib/utils';
+import { getShapeById } from '../lib/storyTemplates';
 
 /**
  * Decorative corner & ambient SVG artwork tailored to each template.
@@ -236,6 +237,7 @@ export default function StoryTemplateCanvas({
   lineHeight = 1.85,
   textAlign = 'left',
   dropCap = true,
+  shapeId = 'rect',
   compact = false,
   className = '',
 }) {
@@ -243,19 +245,48 @@ export default function StoryTemplateCanvas({
   const effectiveLineHeight = +(lineHeight * (font?.lineHeightBoost || 1)).toFixed(2);
   const alignClass =
     textAlign === 'center' ? 'text-center' : textAlign === 'justify' ? 'text-justify' : 'text-left';
+  const shape = getShapeById(shapeId);
+  const isScroll = shape.id === 'scroll-shape';
+  const isBook = shape.id === 'book-shape';
 
   return (
-    <article
-      className={`print-template-canvas relative overflow-hidden transition-all duration-500 ${
-        template.className
-      } ${
-        template.id === 'leaf' ? '' : 'rounded-2xl'
-      } ${
-        compact ? 'p-6 sm:p-8' : 'px-7 py-12 sm:px-14 sm:py-16 md:px-16 md:py-20'
-      } ${className}`}
-      style={{ fontFamily: font.family }}
-    >
-      <TemplateOrnaments template={template} />
+    <div className="relative">
+      {/* Antique wooden scroll rollers for Historical Scroll shape */}
+      {isScroll && (
+        <div
+          aria-hidden="true"
+          className="relative z-20 -mb-3 h-5 w-[103%] -ml-[1.5%] rounded-full shadow-lg"
+          style={{
+            background: 'linear-gradient(180deg, #a67642 0%, #6d4723 52%, #4a2d14 100%)',
+            border: '1px solid #3c230f',
+          }}
+        >
+          <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 h-7 w-4 rounded-md bg-gradient-to-b from-[#d1a46a] via-[#8c5d2c] to-[#4e2f14] border border-[#3a200d]" />
+          <span className="absolute -right-2.5 top-1/2 -translate-y-1/2 h-7 w-4 rounded-md bg-gradient-to-b from-[#d1a46a] via-[#8c5d2c] to-[#4e2f14] border border-[#3a200d]" />
+        </div>
+      )}
+
+      <article
+        className={`print-template-canvas relative overflow-hidden transition-all duration-500 ${
+          template.className
+        } ${shape.className} ${
+          compact ? 'p-6 sm:p-8' : 'px-7 py-12 sm:px-14 sm:py-16 md:px-16 md:py-20'
+        } ${className}`}
+        style={{ fontFamily: font.family }}
+      >
+        {/* Silk bookmark ribbon peeking out top edge for Book Page shape */}
+        {isBook && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-10 h-14 w-5 shadow-md"
+            style={{
+              background: 'linear-gradient(180deg, #9b2c2c 0%, #742020 100%)',
+              clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)',
+            }}
+          />
+        )}
+
+        <TemplateOrnaments template={template} />
 
       <div className="relative z-10 mx-auto max-w-[65ch]">
         {/* Top Metadata Eyebrow */}
@@ -360,5 +391,20 @@ export default function StoryTemplateCanvas({
         </footer>
       </div>
     </article>
+
+    {isScroll && (
+      <div
+        aria-hidden="true"
+        className="relative z-20 -mt-3 h-5 w-[103%] -ml-[1.5%] rounded-full shadow-lg"
+        style={{
+          background: 'linear-gradient(180deg, #a67642 0%, #6d4723 52%, #4a2d14 100%)',
+          border: '1px solid #3c230f',
+        }}
+      >
+        <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 h-7 w-4 rounded-md bg-gradient-to-b from-[#d1a46a] via-[#8c5d2c] to-[#4e2f14] border border-[#3a200d]" />
+        <span className="absolute -right-2.5 top-1/2 -translate-y-1/2 h-7 w-4 rounded-md bg-gradient-to-b from-[#d1a46a] via-[#8c5d2c] to-[#4e2f14] border border-[#3a200d]" />
+      </div>
+    )}
+    </div>
   );
 }

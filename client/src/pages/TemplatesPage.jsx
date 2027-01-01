@@ -24,9 +24,11 @@ import {
   STORY_TEMPLATES,
   STORY_FONTS,
   FONT_SIZE_PRESETS,
+  PAGE_SHAPES,
   DEFAULT_SAMPLE_STORY,
   getTemplateById,
   getFontById,
+  getShapeById,
 } from '../lib/storyTemplates';
 
 const PREFS_KEY = 'soulscript_template_prefs_v1';
@@ -67,6 +69,7 @@ export default function TemplatesPage() {
   const [templateId, setTemplateId] = useState(saved?.templateId || 'ancient-page');
   const [fontId, setFontId] = useState(saved?.fontId || 'eb-garamond');
   const [fontSizeId, setFontSizeId] = useState(saved?.fontSizeId || 'md');
+  const [shapeId, setShapeId] = useState(saved?.shapeId || 'rect');
   const [textAlign, setTextAlign] = useState(saved?.textAlign || 'left');
   const [dropCap, setDropCap] = useState(saved?.dropCap ?? true);
   const [lineHeight, setLineHeight] = useState(saved?.lineHeight || 1.85);
@@ -81,12 +84,12 @@ export default function TemplatesPage() {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ templateId, fontId, fontSizeId, textAlign, dropCap, lineHeight })
+        JSON.stringify({ templateId, fontId, fontSizeId, shapeId, textAlign, dropCap, lineHeight })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [templateId, fontId, fontSizeId, textAlign, dropCap, lineHeight]);
+  }, [templateId, fontId, fontSizeId, shapeId, textAlign, dropCap, lineHeight]);
 
   // Fetch published stories from SoulScript API
   useEffect(() => {
@@ -442,6 +445,34 @@ export default function TemplatesPage() {
               <div className="space-y-5">
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
+                    Page Shape ({getShapeById(shapeId).name})
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {PAGE_SHAPES.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setShapeId(s.id)}
+                        className={`rounded-xl border p-2 flex flex-col items-center gap-1.5 transition-all ${
+                          shapeId === s.id
+                            ? 'border-accent bg-accent-soft/40 ring-1 ring-accent/25'
+                            : 'border-line bg-paper hover:border-accent/50'
+                        }`}
+                      >
+                        <div
+                          className="h-7 w-10 border border-ink/35 bg-surface"
+                          style={s.previewStyle}
+                        />
+                        <span className="text-[10px] font-semibold text-ink text-center leading-tight">
+                          {s.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
                     Font Size ({fontSizePreset.px}px)
                   </label>
                   <div className="grid grid-cols-4 gap-2">
@@ -573,6 +604,7 @@ export default function TemplatesPage() {
             lineHeight={lineHeight}
             textAlign={textAlign}
             dropCap={dropCap}
+            shapeId={shapeId}
           />
         </div>
       </section>
@@ -667,6 +699,7 @@ export default function TemplatesPage() {
               lineHeight={lineHeight}
               textAlign={textAlign}
               dropCap={dropCap}
+              shapeId={shapeId}
             />
           </div>
         </div>

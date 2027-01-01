@@ -348,3 +348,82 @@ body {
     print-color-adjust: exact !important;
   }
 }
+
+/* ============================================
+   Creative Physical Page Shapes
+   ============================================ */
+
+.shape-rect {
+  border-radius: 1rem;
+}
+
+/* Organic botanical leaf silhouette */
+.shape-leaf {
+  border-radius: 92px 14px 92px 14px / 76px 14px 76px 14px !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(45, 106, 79, 0.12),
+    0 24px 60px -22px rgba(22, 51, 38, 0.35);
+}
+
+@media (max-width: 640px) {
+  .shape-leaf {
+    border-radius: 54px 10px 54px 10px / 48px 10px 48px 10px !important;
+  }
+}
+
+/* Physical bound book page with spine ridge & layered fore-edge pages */
+.shape-book {
+  border-radius: 4px 22px 22px 4px !important;
+  border-left: 10px solid rgba(92, 62, 38, 0.42) !important;
+  box-shadow:
+    inset 18px 0 26px -14px rgba(26, 24, 23, 0.28),
+    5px 0 0 -1px #f3eee4,
+    6px 0 0 -1px rgba(92, 62, 38, 0.25),
+    10px 0 0 -2px #ece5d8,
+    11px 0 0 -2px rgba(92, 62, 38, 0.22),
+    16px 18px 42px -18px rgba(26, 24, 23, 0.35) !important;
+}
+
+/* Historical antique rolled scroll silhouette */
+.shape-scroll {
+  border-radius: 6px !important;
+  position: relative;
+  border-top: none !important;
+  border-bottom: none !important;
+  padding-top: 4.5rem !important;
+  padding-bottom: 4.5rem !important;
+  clip-path: polygon(
+    0% 0%, 100% 0%,
+    100% 9%, 98.8% 12%, 100% 16%,
+    100% 42%, 99% 46%, 100% 51%,
+    100% 78%, 98.6% 82%, 100% 87%,
+    100% 100%, 0% 100%,
+    0% 84%, 1.2% 80%, 0% 76%,
+    0% 52%, 1% 48%, 0% 44%,
+    0% 18%, 1.3% 14%, 0% 10%
+  );
+}
+
+/* Storybook Cathedral Arch window shape */
+.shape-arch {
+  border-radius: 220px 220px 14px 14px / 115px 115px 14px 14px !important;
+  padding-top: 5rem !important;
+}
+
+@media (max-width: 640px) {
+  .shape-arch {
+    border-radius: 130px 130px 12px 12px / 70px 70px 12px 12px !important;
+    padding-top: 4rem !important;
+  }
+}
+
+/* Vintage notched cut-corner manuscript folio */
+.shape-ticket {
+  border-radius: 0 !important;
+  clip-path: polygon(
+    28px 0%, calc(100% - 28px) 0%,
+    100% 28px, 100% calc(100% - 28px),
+    calc(100% - 28px) 100%, 28px 100%,
+    0% calc(100% - 28px), 0% 28px
+  );
+}

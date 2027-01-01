@@ -33,8 +33,10 @@ import {
   STORY_TEMPLATES,
   STORY_FONTS,
   FONT_SIZE_PRESETS,
+  PAGE_SHAPES,
   getTemplateById,
   getFontById,
+  getShapeById,
   saveStoryStyle,
   getStoryStyle,
 } from '../lib/storyTemplates';
@@ -71,6 +73,7 @@ export default function StoryEditorPage() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('default');
   const [selectedFontId, setSelectedFontId] = useState('source-serif');
   const [selectedFontSizeId, setSelectedFontSizeId] = useState('md');
+  const [selectedShapeId, setSelectedShapeId] = useState('rect');
   const [showStylePicker, setShowStylePicker] = useState(true);
 
   // AI Grammar & Enhance state
@@ -115,6 +118,7 @@ export default function StoryEditorPage() {
             setSelectedTemplateId(savedStyle.templateId || 'default');
             setSelectedFontId(savedStyle.fontId || 'source-serif');
             setSelectedFontSizeId(savedStyle.fontSizeId || 'md');
+            setSelectedShapeId(savedStyle.shapeId || 'rect');
           }
         }
       } catch (err) {
@@ -233,6 +237,7 @@ export default function StoryEditorPage() {
         templateId: selectedTemplateId,
         fontId: selectedFontId,
         fontSizeId: selectedFontSizeId,
+        shapeId: selectedShapeId,
       });
       showToast(
         status === 'published'
@@ -339,6 +344,7 @@ export default function StoryEditorPage() {
   const activeFont = getFontById(selectedFontId);
   const activeFontSize =
     FONT_SIZE_PRESETS.find((p) => p.id === selectedFontSizeId) || FONT_SIZE_PRESETS[1];
+  const activeShape = getShapeById(selectedShapeId);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
@@ -427,6 +433,7 @@ export default function StoryEditorPage() {
               template={activeTemplate}
               font={activeFont}
               fontSizePx={activeFontSize.px}
+              shapeId={selectedShapeId}
               dropCap
             />
           </div>
@@ -756,6 +763,36 @@ export default function StoryEditorPage() {
                   </div>
                 </div>
 
+                {/* Page Shape Selector */}
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
+                    Choose a Page Shape ({activeShape.name})
+                  </p>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {PAGE_SHAPES.map((s) => {
+                      const active = selectedShapeId === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setSelectedShapeId(s.id)}
+                          className={`shrink-0 rounded-xl border px-3 py-2 flex items-center gap-2 transition-all ${
+                            active
+                              ? 'border-accent bg-accent-soft/40 ring-1 ring-accent/25 text-ink'
+                              : 'border-line bg-paper text-muted hover:border-accent/50 hover:text-ink'
+                          }`}
+                        >
+                          <span
+                            className="inline-block h-5 w-7 border border-current bg-surface/80"
+                            style={s.previewStyle}
+                          />
+                          <span className="text-xs font-semibold whitespace-nowrap">{s.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* 13 Fonts & Size */}
                 <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                   <div className="flex-1">
@@ -841,12 +878,12 @@ export default function StoryEditorPage() {
             )}
           </div>
 
-          {/* Plain Text Writing Canvas (Live-styled with chosen template & font) */}
+          {/* Plain Text Writing Canvas (Live-styled with chosen template, shape & font) */}
           <div
             className={`transition-all duration-500 p-6 sm:p-10 ${
               activeTemplate
-                ? `${activeTemplate.className} ${activeTemplate.id === 'leaf' ? '' : 'rounded-3xl'}`
-                : 'rounded-3xl border border-line bg-surface shadow-card'
+                ? `${activeTemplate.className} ${activeShape.className}`
+                : `border border-line bg-surface shadow-card ${activeShape.className}`
             }`}
           >
             {activeTemplate && (
