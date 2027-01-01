@@ -42,7 +42,7 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '6mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // Collapse accidental duplicate leading slashes (e.g. //api/... -> /api/...)
 app.use((req, _res, next) => {

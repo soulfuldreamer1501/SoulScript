@@ -72,6 +72,8 @@ create table if not exists public.stories (
   reading_time integer not null default 1,
   views_count integer not null default 0,
   cover_tone text not null default 'amber',
+  voice_note_url text not null default '',
+  voice_note_duration integer not null default 0,
   published_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

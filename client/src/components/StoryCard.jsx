@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, MessageCircle, Bookmark, Clock } from 'lucide-react';
+import { Heart, MessageCircle, Bookmark, Clock, Mic } from 'lucide-react';
 import Avatar from './Avatar';
 import { formatCount, formatDate } from '../lib/utils';
 
@@ -48,6 +48,15 @@ export default function StoryCard({ story, variant = 'default', onLike, onBookma
               <MessageCircle className="h-3.5 w-3.5" />
               {formatCount(story.commentsCount)}
             </span>
+            {story.voiceNoteUrl && (
+              <span
+                className="inline-flex items-center gap-1 text-accent"
+                title="Includes a voice note"
+              >
+                <Mic className="h-3.5 w-3.5" />
+                Voice
+              </span>
+            )}
           </div>
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" />
@@ -66,10 +75,21 @@ export default function StoryCard({ story, variant = 'default', onLike, onBookma
           <span className="rounded-full bg-surface/85 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold tracking-wide text-ink shadow-sm">
             {story.category?.name}
           </span>
-          <span className="rounded-full bg-surface/75 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-muted inline-flex items-center gap-1">
-            <Clock className="h-3 w-3" />
-            {story.readingTime} min read
-          </span>
+          <div className="flex items-center gap-1.5">
+            {story.voiceNoteUrl && (
+              <span
+                className="rounded-full bg-accent text-white px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shadow-sm"
+                title="Includes an author voice note"
+              >
+                <Mic className="h-3 w-3" />
+                Voice
+              </span>
+            )}
+            <span className="rounded-full bg-surface/75 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-muted inline-flex items-center gap-1">
+              <Clock className="h-3 w-3" />
+              {story.readingTime} min read
+            </span>
+          </div>
         </div>
         <p className="font-display italic text-sm text-ink/70 line-clamp-2 relative z-10 pr-4">
           “{story.description?.slice(0, 96)}{story.description?.length > 96 ? '…' : ''}”

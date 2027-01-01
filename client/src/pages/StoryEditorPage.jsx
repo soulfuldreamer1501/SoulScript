@@ -23,6 +23,8 @@ import { useToast } from '../context/ToastContext';
 import { estimateReadingTime, renderStoryParagraphs } from '../lib/utils';
 import { runOfflineGrammarCheck } from '../lib/grammarRules';
 import { PageLoader } from '../components/LoadingSkeleton';
+import VoiceNoteRecorder from '../components/VoiceNoteRecorder';
+import VoiceNotePlayer from '../components/VoiceNotePlayer';
 
 export default function StoryEditorPage() {
   const [searchParams] = useSearchParams();
@@ -44,6 +46,9 @@ export default function StoryEditorPage() {
   const [correctingGrammar, setCorrectingGrammar] = useState(false);
   const [grammarSuggestion, setGrammarSuggestion] = useState('');
   const [currentStatus, setCurrentStatus] = useState('draft');
+  const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
+  const [voiceNoteDuration, setVoiceNoteDuration] = useState(0);
+  const [voiceBusy, setVoiceBusy] = useState(false);
 
   // AI Grammar & Enhance state
   const textareaRef = useRef(null);
@@ -72,6 +77,8 @@ export default function StoryEditorPage() {
           setCategorySlug(data.story.category?.slug || 'personal-experiences');
           setTags(data.story.tags || []);
           setCurrentStatus(data.story.status);
+          setVoiceNoteUrl(data.story.voiceNoteUrl || '');
+          setVoiceNoteDuration(data.story.voiceNoteDuration || 0);
         }
       } catch (err) {
         showToast(err.message, 'error');
@@ -157,6 +164,11 @@ export default function StoryEditorPage() {
       return;
     }
 
+    if (voiceBusy) {
+      showToast('Finish or cancel your voice note recording before saving.', 'info');
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -166,6 +178,8 @@ export default function StoryEditorPage() {
         categorySlug,
         tags,
         status,
+        voiceNoteUrl,
+        voiceNoteDuration,
       };
       const res = editId
         ? await api.updateStory(editId, payload)
@@ -319,7 +333,7 @@ export default function StoryEditorPage() {
 
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || voiceBusy}
             onClick={() => handleSave('draft')}
             className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-elevated disabled:opacity-50 transition-colors"
           >
@@ -329,7 +343,7 @@ export default function StoryEditorPage() {
 
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || voiceBusy}
             onClick={() => handleSave('published')}
             className="inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50 transition-colors shadow-sm"
           >
@@ -370,6 +384,14 @@ export default function StoryEditorPage() {
             </p>
           )}
           <div className="my-8 border-t border-line" />
+          {voiceNoteUrl && (
+            <VoiceNotePlayer
+              src={voiceNoteUrl}
+              durationHint={voiceNoteDuration}
+              label="Author’s voice note"
+              className="mb-8"
+            />
+          )}
           <div className="font-reading story-prose text-ink/95">
             {renderStoryParagraphs(content).length > 0 ? (
               renderStoryParagraphs(content).map((p, idx) => (
@@ -475,6 +497,17 @@ export default function StoryEditorPage() {
               )}
             </div>
           </div>
+
+          {/* Voice Note Recorder */}
+          <VoiceNoteRecorder
+            voiceNoteUrl={voiceNoteUrl}
+            voiceNoteDuration={voiceNoteDuration}
+            onChange={({ voiceNoteUrl: url, voiceNoteDuration: dur }) => {
+              setVoiceNoteUrl(url);
+              setVoiceNoteDuration(dur);
+            }}
+            onBusyChange={setVoiceBusy}
+          />
 
           {/* AI Writing Assistant Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 shadow-sm">

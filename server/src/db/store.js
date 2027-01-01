@@ -127,6 +127,8 @@ export function enrichStory(story, viewerId = null) {
     readingTime: story.reading_time,
     viewsCount: story.views_count || 0,
     coverTone: story.cover_tone || 'amber',
+    voiceNoteUrl: story.voice_note_url || '',
+    voiceNoteDuration: Number(story.voice_note_duration) || 0,
     likesCount,
     commentsCount,
     isLiked,

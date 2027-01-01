@@ -19,6 +19,7 @@ import Avatar from '../components/Avatar';
 import StoryCard from '../components/StoryCard';
 import ShareModal from '../components/ShareModal';
 import CommentSection from '../components/CommentSection';
+import VoiceNotePlayer from '../components/VoiceNotePlayer';
 import { PageLoader } from '../components/LoadingSkeleton';
 import { formatCount, formatDate, renderStoryParagraphs } from '../lib/utils';
 
@@ -298,6 +299,17 @@ export default function StoryReadPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Attached Voice Note */}
+      {story.voiceNoteUrl && (
+        <VoiceNotePlayer
+          src={story.voiceNoteUrl}
+          durationHint={story.voiceNoteDuration}
+          label="Listen to author’s voice note"
+          authorName={story.author?.displayName}
+          className="mb-8 max-w-[68ch] mx-auto"
+        />
       )}
 
       {/* Full Story Reading Body */}
