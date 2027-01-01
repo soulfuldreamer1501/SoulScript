@@ -21,8 +21,10 @@ import StoryCard from '../components/StoryCard';
 import ShareModal from '../components/ShareModal';
 import CommentSection from '../components/CommentSection';
 import VoiceNotePlayer from '../components/VoiceNotePlayer';
+import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
 import { PageLoader } from '../components/LoadingSkeleton';
 import { formatCount, formatDate, renderStoryParagraphs } from '../lib/utils';
+import { getFontById, getStoryStyle, getTemplateById } from '../lib/storyTemplates';
 
 export default function StoryReadPage() {
   const { slug } = useParams();
@@ -36,6 +38,7 @@ export default function StoryReadPage() {
   const [commentsTotal, setCommentsTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [shareOpen, setShareOpen] = useState(false);
+  const [showPlainMode, setShowPlainMode] = useState(false);
   const [error, setError] = useState('');
 
   const loadComments = useCallback(async (storyId) => {
@@ -154,6 +157,12 @@ export default function StoryReadPage() {
 
   const isOwner = user?.id === story.author?.id;
   const paragraphs = renderStoryParagraphs(story.content);
+  const savedStyle = getStoryStyle(story);
+  const storyTemplate =
+    savedStyle?.templateId && savedStyle.templateId !== 'default'
+      ? getTemplateById(savedStyle.templateId)
+      : null;
+  const storyFont = getFontById(savedStyle?.fontId || storyTemplate?.recommendedFont || 'source-serif');
 
   return (
     <article className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
@@ -322,13 +331,53 @@ export default function StoryReadPage() {
       )}
 
       {/* Full Story Reading Body */}
-      <div className="font-reading story-prose text-ink/95 max-w-[68ch] mx-auto my-8">
-        {paragraphs.map((para, idx) => (
-          <p key={idx} className="whitespace-pre-line">
-            {para}
-          </p>
-        ))}
-      </div>
+      {storyTemplate && !showPlainMode ? (
+        <div className="my-8 space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted px-1">
+            <span>
+              Styled with <strong className="text-ink">{storyTemplate.name}</strong> · {storyFont.name}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowPlainMode(true)}
+              className="text-accent hover:underline font-medium"
+            >
+              Switch to plain reader
+            </button>
+          </div>
+          <StoryTemplateCanvas
+            story={story}
+            template={storyTemplate}
+            font={storyFont}
+            fontSizePx={19}
+            dropCap
+          />
+        </div>
+      ) : (
+        <div className="my-8">
+          {storyTemplate && (
+            <div className="max-w-[68ch] mx-auto mb-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowPlainMode(false)}
+                className="text-xs font-medium text-accent hover:underline"
+              >
+                Show {storyTemplate.name} template
+              </button>
+            </div>
+          )}
+          <div
+            className="story-prose text-ink/95 max-w-[68ch] mx-auto"
+            style={savedStyle?.fontId ? { fontFamily: storyFont.family } : undefined}
+          >
+            {paragraphs.map((para, idx) => (
+              <p key={idx} className="whitespace-pre-line">
+                {para}
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tags */}
       {story.tags?.length > 0 && (

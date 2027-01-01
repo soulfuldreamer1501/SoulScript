@@ -17,6 +17,8 @@ import {
   Check,
   Undo2,
   Users,
+  Palette,
+  Type,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -26,6 +28,15 @@ import { runOfflineGrammarCheck } from '../lib/grammarRules';
 import { PageLoader } from '../components/LoadingSkeleton';
 import VoiceNoteRecorder from '../components/VoiceNoteRecorder';
 import VoiceNotePlayer from '../components/VoiceNotePlayer';
+import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
+import {
+  STORY_TEMPLATES,
+  STORY_FONTS,
+  getTemplateById,
+  getFontById,
+  saveStoryStyle,
+  getStoryStyle,
+} from '../lib/storyTemplates';
 
 export default function StoryEditorPage() {
   const [searchParams] = useSearchParams();
@@ -54,6 +65,11 @@ export default function StoryEditorPage() {
   const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
   const [voiceNoteDuration, setVoiceNoteDuration] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
+
+  // Page Template & Font state
+  const [selectedTemplateId, setSelectedTemplateId] = useState('default');
+  const [selectedFontId, setSelectedFontId] = useState('source-serif');
+  const [showStylePicker, setShowStylePicker] = useState(true);
 
   // AI Grammar & Enhance state
   const textareaRef = useRef(null);
@@ -92,6 +108,11 @@ export default function StoryEditorPage() {
           setVisibility(data.story.visibility || 'public');
           setVoiceNoteUrl(data.story.voiceNoteUrl || '');
           setVoiceNoteDuration(data.story.voiceNoteDuration || 0);
+          const savedStyle = getStoryStyle(data.story);
+          if (savedStyle) {
+            setSelectedTemplateId(savedStyle.templateId || 'default');
+            setSelectedFontId(savedStyle.fontId || 'source-serif');
+          }
         }
       } catch (err) {
         showToast(err.message, 'error');
@@ -205,6 +226,10 @@ export default function StoryEditorPage() {
         : await api.createStory(payload);
 
       setCurrentStatus(res.story.status);
+      saveStoryStyle([res.story.id, res.story.slug], {
+        templateId: selectedTemplateId,
+        fontId: selectedFontId,
+      });
       showToast(
         status === 'published'
           ? visibility === 'community'
@@ -306,6 +331,8 @@ export default function StoryEditorPage() {
   if (loading) return <PageLoader />;
 
   const selectedCategoryName = categories.find((c) => c.slug === categorySlug)?.name || categorySlug;
+  const activeTemplate = selectedTemplateId !== 'default' ? getTemplateById(selectedTemplateId) : null;
+  const activeFont = getFontById(selectedFontId);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
@@ -372,53 +399,89 @@ export default function StoryEditorPage() {
       </div>
 
       {preview ? (
-        <div className="animate-fade-up rounded-3xl border border-line bg-surface p-8 sm:p-12 shadow-card">
-          <div className="flex items-center gap-2 text-xs text-muted mb-5">
-            <span className="rounded-full bg-accent-soft px-3 py-1 font-semibold text-accent">
-              {selectedCategoryName}
-            </span>
-            <span>{readingTime} min read</span>
-            <span>·</span>
-            <span>Preview mode</span>
-          </div>
-          <h1 className="font-display text-3xl sm:text-5xl font-semibold text-ink leading-tight">
-            {title || 'Untitled Story'}
-          </h1>
-          {description && (
-            <p className="mt-4 font-reading text-lg italic text-muted leading-relaxed">
-              {description}
-            </p>
-          )}
-          <div className="my-8 border-t border-line" />
-          {voiceNoteUrl && (
-            <VoiceNotePlayer
-              src={voiceNoteUrl}
-              durationHint={voiceNoteDuration}
-              label="Author’s voice note"
-              className="mb-8"
+        activeTemplate ? (
+          <div className="animate-fade-up space-y-6">
+            {voiceNoteUrl && (
+              <VoiceNotePlayer
+                src={voiceNoteUrl}
+                durationHint={voiceNoteDuration}
+                label="Author’s voice note"
+              />
+            )}
+            <StoryTemplateCanvas
+              story={{
+                title: title || 'Untitled Story',
+                description,
+                content,
+                category: { name: selectedCategoryName, slug: categorySlug },
+                readingTime,
+                publishedAt: new Date().toISOString(),
+                author: user,
+              }}
+              template={activeTemplate}
+              font={activeFont}
+              fontSizePx={19}
+              dropCap
             />
-          )}
-          <div className="font-reading story-prose text-ink/95">
-            {renderStoryParagraphs(content).length > 0 ? (
-              renderStoryParagraphs(content).map((p, idx) => (
-                <p key={idx} className="whitespace-pre-line">
-                  {p}
-                </p>
-              ))
-            ) : (
-              <p className="text-muted italic">Your story preview will appear here as you write.</p>
+          </div>
+        ) : (
+          <div className="animate-fade-up rounded-3xl border border-line bg-surface p-8 sm:p-12 shadow-card">
+            <div className="flex items-center gap-2 text-xs text-muted mb-5">
+              <span className="rounded-full bg-accent-soft px-3 py-1 font-semibold text-accent">
+                {selectedCategoryName}
+              </span>
+              <span>{readingTime} min read</span>
+              <span>·</span>
+              <span>Preview mode</span>
+            </div>
+            <h1
+              className="text-3xl sm:text-5xl font-semibold text-ink leading-tight"
+              style={{ fontFamily: activeFont.family }}
+            >
+              {title || 'Untitled Story'}
+            </h1>
+            {description && (
+              <p
+                className="mt-4 text-lg italic text-muted leading-relaxed"
+                style={{ fontFamily: activeFont.family }}
+              >
+                {description}
+              </p>
+            )}
+            <div className="my-8 border-t border-line" />
+            {voiceNoteUrl && (
+              <VoiceNotePlayer
+                src={voiceNoteUrl}
+                durationHint={voiceNoteDuration}
+                label="Author’s voice note"
+                className="mb-8"
+              />
+            )}
+            <div
+              className="story-prose text-ink/95"
+              style={{ fontFamily: activeFont.family }}
+            >
+              {renderStoryParagraphs(content).length > 0 ? (
+                renderStoryParagraphs(content).map((p, idx) => (
+                  <p key={idx} className="whitespace-pre-line">
+                    {p}
+                  </p>
+                ))
+              ) : (
+                <p className="text-muted italic">Your story preview will appear here as you write.</p>
+              )}
+            </div>
+            {tags.length > 0 && (
+              <div className="mt-10 flex flex-wrap gap-2">
+                {tags.map((t) => (
+                  <span key={t} className="rounded-full border border-line bg-paper px-3 py-1 text-xs text-muted">
+                    #{t}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
-          {tags.length > 0 && (
-            <div className="mt-10 flex flex-wrap gap-2">
-              {tags.map((t) => (
-                <span key={t} className="rounded-full border border-line bg-paper px-3 py-1 text-xs text-muted">
-                  #{t}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        )
       ) : (
         <div className="space-y-6 animate-fade-up">
           {/* Title */}
@@ -604,8 +667,166 @@ export default function StoryEditorPage() {
             </div>
           </div>
 
-          {/* Plain Text Writing Canvas */}
-          <div className="rounded-3xl border border-line bg-surface p-6 sm:p-8 shadow-card">
+          {/* Page Template & Font Picker */}
+          <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowStylePicker((prev) => !prev)}
+                className="inline-flex items-center gap-2 text-sm font-semibold text-ink hover:text-accent transition-colors"
+              >
+                <Palette className="h-4 w-4 text-accent" />
+                <span>Page Template &amp; Font</span>
+                <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-medium text-accent">
+                  {activeTemplate ? activeTemplate.name : 'Default'} · {activeFont.name}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStylePicker((prev) => !prev)}
+                className="text-xs font-medium text-muted hover:text-ink"
+              >
+                {showStylePicker ? 'Hide options' : 'Customize'}
+              </button>
+            </div>
+
+            {showStylePicker && (
+              <div className="space-y-4 pt-1 border-t border-line/70">
+                {/* 8 Templates + Default */}
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2.5">
+                    Choose a Page Template (8 artistic pages)
+                  </p>
+                  <div className="flex gap-2.5 overflow-x-auto pb-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTemplateId('default')}
+                      className={`shrink-0 w-24 rounded-xl border p-2 text-left transition-all ${
+                        selectedTemplateId === 'default'
+                          ? 'border-accent ring-2 ring-accent/25 bg-accent-soft/30'
+                          : 'border-line bg-paper hover:border-accent/50'
+                      }`}
+                    >
+                      <div className="h-10 w-full rounded-lg border border-dashed border-line bg-surface flex items-center justify-center text-[10px] font-semibold text-muted mb-1.5">
+                        Plain
+                      </div>
+                      <p className="text-[11px] font-semibold text-ink truncate">Default</p>
+                    </button>
+
+                    {STORY_TEMPLATES.map((tpl) => {
+                      const isSelected = selectedTemplateId === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => setSelectedTemplateId(tpl.id)}
+                          className={`shrink-0 w-28 rounded-xl border p-2 text-left transition-all ${
+                            isSelected
+                              ? 'border-accent ring-2 ring-accent/25 bg-accent-soft/30'
+                              : 'border-line bg-paper hover:border-accent/50'
+                          }`}
+                        >
+                          <div
+                            className={`h-10 w-full border mb-1.5 flex items-center justify-center text-[9px] font-semibold tracking-wider uppercase ${
+                              tpl.id === 'leaf'
+                                ? 'rounded-tl-xl rounded-br-xl rounded-tr-sm rounded-bl-sm'
+                                : 'rounded-lg'
+                            } ${tpl.isDark ? 'text-white/90' : 'text-black/70'}`}
+                            style={tpl.swatchStyle}
+                          >
+                            {tpl.id === 'starlit' && '✦ ☾ ✦'}
+                            {tpl.id === 'ancient-page' && '§ Scroll'}
+                            {tpl.id === 'leaf' && '❧ Leaf'}
+                            {tpl.id === 'page' && 'Folio'}
+                            {tpl.id === 'sakura' && '✿ Washi'}
+                            {tpl.id === 'typewriter' && '№ 042'}
+                            {tpl.id === 'royal' && '◆ Royal'}
+                            {tpl.id === 'raindrop' && '⋮ Rain'}
+                          </div>
+                          <p className="text-[11px] font-semibold text-ink truncate">{tpl.name}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 13 Fonts */}
+                <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                  <div className="flex-1">
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
+                      <Type className="h-3.5 w-3.5 text-accent" />
+                      Choose a Font (13 styles)
+                    </label>
+                    <select
+                      value={selectedFontId}
+                      onChange={(e) => setSelectedFontId(e.target.value)}
+                      style={{ fontFamily: activeFont.family }}
+                      className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
+                    >
+                      {STORY_FONTS.map((f) => (
+                        <option
+                          key={f.id}
+                          value={f.id}
+                          style={{ fontFamily: f.family }}
+                        >
+                          {f.name} — {f.category}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {activeTemplate && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFontId(activeTemplate.recommendedFont)}
+                      className="shrink-0 rounded-xl border border-line bg-paper px-3.5 py-2.5 text-xs font-semibold text-ink hover:border-accent hover:text-accent transition-colors"
+                    >
+                      Match {activeTemplate.name} font
+                    </button>
+                  )}
+                </div>
+
+                {/* Quick Font Preview Pills */}
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {STORY_FONTS.map((f) => {
+                    const active = selectedFontId === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSelectedFontId(f.id)}
+                        style={{ fontFamily: f.family }}
+                        className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm transition-all ${
+                          active
+                            ? 'border-accent bg-accent text-white shadow-sm'
+                            : 'border-line bg-paper text-ink hover:border-accent/60'
+                        }`}
+                        title={f.category}
+                      >
+                        {f.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Plain Text Writing Canvas (Live-styled with chosen template & font) */}
+          <div
+            className={`transition-all duration-500 p-6 sm:p-10 ${
+              activeTemplate
+                ? `${activeTemplate.className} ${activeTemplate.id === 'leaf' ? '' : 'rounded-3xl'}`
+                : 'rounded-3xl border border-line bg-surface shadow-card'
+            }`}
+          >
+            {activeTemplate && (
+              <div
+                className={`mb-4 pb-3 border-b ${activeTemplate.dividerClass} flex items-center justify-between text-[11px] font-sans uppercase tracking-widest ${activeTemplate.mutedTextClass}`}
+              >
+                <span>{activeTemplate.name}</span>
+                <span>{activeFont.name}</span>
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               value={content}
@@ -616,7 +837,14 @@ export default function StoryEditorPage() {
               onTouchEnd={syncSelection}
               rows={18}
               placeholder="Once upon a quiet evening…&#10;&#10;Press Enter twice to start a new paragraph."
-              className="w-full bg-transparent font-reading text-lg leading-[1.88] text-ink placeholder:text-muted/45 focus:outline-none resize-y min-h-[380px]"
+              style={{ fontFamily: activeFont.family }}
+              className={`w-full bg-transparent text-lg leading-[1.88] focus:outline-none resize-y min-h-[380px] ${
+                activeTemplate
+                  ? activeTemplate.isDark
+                    ? 'text-[#f4efe3] placeholder:text-white/40'
+                    : 'text-inherit placeholder:text-black/35'
+                  : 'text-ink placeholder:text-muted/45'
+              }`}
             />
           </div>
         </div>

@@ -297,3 +297,37 @@ export function getTemplateById(id) {
 export function getFontById(id) {
   return STORY_FONTS.find((f) => f.id === id) || STORY_FONTS[0];
 }
+
+const STORY_STYLES_KEY = 'soulscript_story_styles_v1';
+
+export function saveStoryStyle(keys, { templateId, fontId }) {
+  try {
+    const raw = localStorage.getItem(STORY_STYLES_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const entry = { templateId: templateId || 'default', fontId: fontId || 'source-serif' };
+    keys.filter(Boolean).forEach((k) => {
+      map[k] = entry;
+    });
+    localStorage.setItem(STORY_STYLES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoryStyle(story) {
+  if (!story) return null;
+  if (story.templateId && story.templateId !== 'default') {
+    return {
+      templateId: story.templateId,
+      fontId: story.fontId || getTemplateById(story.templateId).recommendedFont,
+    };
+  }
+  try {
+    const raw = localStorage.getItem(STORY_STYLES_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    return map[story.id] || (story.slug ? map[story.slug] : null) || null;
+  } catch {
+    return null;
+  }
+}
