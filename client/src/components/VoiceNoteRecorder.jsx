@@ -136,6 +136,10 @@ export default function VoiceNoteRecorder({
   };
 
   const startRecording = async () => {
+    if (!window.isSecureContext) {
+      showToast('Microphone recording requires HTTPS (or localhost).', 'error');
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       showToast('Voice recording is not supported in this browser.', 'error');
       return;
@@ -212,9 +216,18 @@ export default function VoiceNoteRecorder({
       stopTracksAndMeter();
       setStatus('idle');
       if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-        showToast('Microphone access denied. Allow mic permission to record.', 'error');
+        showToast(
+          'Microphone blocked. Click the lock/mic icon in your browser address bar to allow it.',
+          'error'
+        );
+      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+        showToast('No microphone detected on this device.', 'error');
+      } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
+        showToast('Microphone is in use by another app. Close it and try again.', 'error');
+      } else if (err?.name === 'SecurityError') {
+        showToast('Microphone permission requires a secure HTTPS connection.', 'error');
       } else {
-        showToast('Could not access microphone. Please check your device.', 'error');
+        showToast('Could not access microphone. Please check your device settings.', 'error');
       }
     }
   };

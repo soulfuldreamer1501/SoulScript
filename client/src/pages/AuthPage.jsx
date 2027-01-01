@@ -448,6 +448,18 @@ export default function AuthPage() {
                   <span>{submitting ? 'Creating account…' : 'Create account'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
+
+                <p className="text-center text-[11px] leading-relaxed text-muted">
+                  By clicking <span className="font-medium text-ink">Create account</span>, you agree
+                  to our{' '}
+                  <Link
+                    to="/terms"
+                    className="font-medium text-accent hover:underline"
+                  >
+                    Terms &amp; Conditions
+                  </Link>
+                  .
+                </p>
               </form>
             )}
 

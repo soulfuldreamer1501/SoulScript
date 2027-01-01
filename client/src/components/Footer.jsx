@@ -51,6 +51,7 @@ export default function Footer() {
               <li><Link to="/write" className="text-ink/80 hover:text-accent">Write a Story</Link></li>
               <li><Link to="/bookmarks" className="text-ink/80 hover:text-accent">Saved Bookmarks</Link></li>
               <li><Link to="/auth?mode=signup" className="text-ink/80 hover:text-accent">Join SoulScript</Link></li>
+              <li><Link to="/terms" className="text-ink/80 hover:text-accent">Terms &amp; Conditions</Link></li>
             </ul>
           </div>
         </div>

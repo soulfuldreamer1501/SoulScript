@@ -21,6 +21,7 @@ import BookmarksPage from './pages/BookmarksPage';
 import DashboardPage from './pages/DashboardPage';
 import AuthPage from './pages/AuthPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
+import TermsPage from './pages/TermsPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 function OAuthRedirectWatcher() {
@@ -71,6 +72,7 @@ export default function App() {
                   <Route path="/profile/:username" element={<ProfilePage />} />
                   <Route path="/auth" element={<AuthPage />} />
                   <Route path="/verify-email" element={<VerifyEmailPage />} />
+                  <Route path="/terms" element={<TermsPage />} />
                   <Route
                     path="/dashboard"
                     element={
@@ -95,7 +97,8 @@ export default function App() {
                       </AuthGuard>
                     }
                   />
-                  <Route path="*" element={<NotFoundPage />} />
+                  <Route path="/not-found" element={<NotFoundPage />} />
+                  <Route path="*" element={<HomePage />} />
                 </Routes>
               </main>
               {!isNativeApp && <Footer />}

@@ -35,32 +35,17 @@ export function AuthProvider({ children }) {
     loadSession();
   }, [loadSession]);
 
-  // Global Supabase OAuth listener — catches Google redirects on ANY route (/, /auth, etc.)
+  // Global Supabase OAuth listener — explicitly parses URL tokens/code on web
+  // (required because detectSessionInUrl is false to protect /verify-email links)
   useEffect(() => {
     if (!isSupabaseAuthConfigured || !supabase) return;
 
-    const exchangeSession = async (session) => {
-      if (!session?.access_token || exchangingRef.current) return;
-      // Never intercept email-confirmation links on /verify-email (handled by VerifyEmailPage)
-      if (window.location.pathname === '/verify-email') return;
-      // Never intercept password recovery links on /auth?mode=reset (handled by AuthPage)
-      if (
-        window.location.search.includes('mode=reset') ||
-        window.location.hash.includes('type=recovery')
-      ) {
-        return;
-      }
-      // Only exchange when we just returned from OAuth (URL has auth params or no app token yet)
-      const hasOAuthParams =
-        window.location.hash.includes('access_token=') ||
-        window.location.search.includes('code=') ||
-        sessionStorage.getItem('soulscript_oauth_pending') === '1';
-      if (!hasOAuthParams && getToken()) return;
-
+    const exchangeAccessToken = async (accessToken) => {
+      if (!accessToken || exchangingRef.current) return;
       exchangingRef.current = true;
       try {
         sessionStorage.removeItem('soulscript_oauth_pending');
-        const res = await api.googleAuth({ accessToken: session.access_token });
+        const res = await api.googleAuth({ accessToken });
         setToken(res.token);
         setUser(res.user);
         setOauthRedirectUser(res.user);
@@ -78,15 +63,80 @@ export function AuthProvider({ children }) {
       }
     };
 
+    const handleWebOAuthReturn = async () => {
+      if (window.location.pathname === '/verify-email') return false;
+      if (
+        window.location.search.includes('mode=reset') ||
+        window.location.hash.includes('type=recovery')
+      ) {
+        return false;
+      }
+
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const searchParams = new URLSearchParams(window.location.search);
+      const accessTokenFromHash = hashParams.get('access_token');
+      const refreshTokenFromHash = hashParams.get('refresh_token');
+      const code = searchParams.get('code');
+
+      if (accessTokenFromHash) {
+        if (refreshTokenFromHash) {
+          await supabase.auth
+            .setSession({ access_token: accessTokenFromHash, refresh_token: refreshTokenFromHash })
+            .catch(() => {});
+        }
+        await exchangeAccessToken(accessTokenFromHash);
+        return true;
+      }
+
+      if (code) {
+        try {
+          const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+          if (data?.session?.access_token) {
+            await exchangeAccessToken(data.session.access_token);
+            return true;
+          }
+        } catch (err) {
+          console.error('[Google OAuth code exchange failed]', err);
+          sessionStorage.removeItem('soulscript_oauth_pending');
+          setLoading(false);
+        }
+        return true;
+      }
+
+      return false;
+    };
+
+    const exchangeSession = async (session) => {
+      if (!session?.access_token || exchangingRef.current) return;
+      if (window.location.pathname === '/verify-email') return;
+      if (
+        window.location.search.includes('mode=reset') ||
+        window.location.hash.includes('type=recovery')
+      ) {
+        return;
+      }
+      const hasOAuthParams =
+        window.location.hash.includes('access_token=') ||
+        window.location.search.includes('code=') ||
+        sessionStorage.getItem('soulscript_oauth_pending') === '1';
+      if (!hasOAuthParams && getToken()) return;
+      await exchangeAccessToken(session.access_token);
+    };
+
     const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.access_token) {
         exchangeSession(session);
       }
     });
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (data?.session?.access_token) {
-        exchangeSession(data.session);
+    handleWebOAuthReturn().then((handled) => {
+      if (!handled) {
+        supabase.auth.getSession().then(({ data }) => {
+          if (data?.session?.access_token) {
+            exchangeSession(data.session);
+          }
+        });
       }
     });
 
