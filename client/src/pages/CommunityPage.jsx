@@ -172,7 +172,7 @@ export default function CommunityPage() {
   const handleDeleteCommunity = async () => {
     if (
       !window.confirm(
-        'Delete your community permanently? All members and pending join requests will be removed.'
+        'Delete your community permanently? All members, pending requests, and community-only stories will also be deleted.'
       )
     ) {
       return;

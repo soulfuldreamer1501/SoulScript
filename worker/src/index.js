@@ -2320,7 +2320,7 @@ app.put('/api/communities/mine', async (c) => {
   return c.json({ community: enrichCommunity(db, { ...existing, ...updates }, user.id) });
 });
 
-// Delete my community (owner only; cascades community_members)
+// Delete my community (owner only; cascades community_members and removes community-only stories & voice notes)
 app.delete('/api/communities/mine', async (c) => {
   const { user, error } = await requireUser(c);
   if (error) return error;
@@ -2336,13 +2336,38 @@ app.delete('/api/communities/mine', async (c) => {
     return c.json({ error: 'You do not have a community to delete.' }, 404);
   }
 
+  // Delete all community-only stories posted by this owner (and their stored voice notes)
+  const { data: communityStories } = await supabase
+    .from('stories')
+    .select('id, voice_note_url')
+    .eq('author_id', user.id)
+    .eq('visibility', 'community');
+
+  for (const st of communityStories || []) {
+    if (st.voice_note_url) {
+      await deleteStoredVoiceNote(supabase, st.voice_note_url);
+    }
+  }
+
+  if ((communityStories || []).length > 0) {
+    const storyIds = communityStories.map((st) => st.id);
+    const { error: storyDelErr } = await supabase
+      .from('stories')
+      .delete()
+      .in('id', storyIds);
+    if (storyDelErr) return c.json({ error: storyDelErr.message }, 500);
+  }
+
   const { error: delErr } = await supabase
     .from('communities')
     .delete()
     .eq('id', existing.id);
 
   if (delErr) return c.json({ error: delErr.message }, 500);
-  return c.json({ message: 'Community deleted successfully.' });
+  return c.json({
+    message: 'Community and all community stories deleted successfully.',
+    deletedStoriesCount: (communityStories || []).length,
+  });
 });
 
 // Request to join a community
