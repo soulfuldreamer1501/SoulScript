@@ -135,6 +135,33 @@ router.get('/me/notifications', requireAuth, (req, res) => {
     });
   }
 
+  // 4. New published stories from writers I follow
+  const followingIds = new Set(
+    db.followers.filter((f) => f.follower_id === meId).map((f) => f.following_id)
+  );
+  if (followingIds.size > 0) {
+    for (const story of db.stories) {
+      if (story.status !== 'published' || !followingIds.has(story.author_id)) continue;
+      const actor = db.users.find((u) => u.id === story.author_id);
+      if (!actor) continue;
+      notifications.push({
+        id: `story-${story.id}`,
+        type: 'story',
+        actor: {
+          id: actor.id,
+          username: actor.username,
+          displayName: actor.display_name,
+          avatarUrl: actor.avatar_url || '',
+        },
+        message: `published a new story`,
+        storyTitle: story.title,
+        snippet: String(story.description || '').slice(0, 90),
+        link: `/story/${story.slug}`,
+        createdAt: story.published_at || story.created_at,
+      });
+    }
+  }
+
   notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
   res.json({

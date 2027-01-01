@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Heart, MessageCircle, UserPlus, CheckCheck, CornerDownRight, Mail } from 'lucide-react';
+import { Bell, Heart, MessageCircle, UserPlus, CheckCheck, CornerDownRight, Mail, PenLine, Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import Avatar from './Avatar';
 import { timeAgo } from '../lib/utils';
+import { getDailyPrompt } from '../lib/writingPrompts';
 
 const seenKey = (userId) => `soulscript_notif_seen_${userId}`;
 
@@ -75,9 +76,12 @@ export default function NotificationBell() {
     if (type === 'like') return <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" />;
     if (type === 'reply') return <CornerDownRight className="h-3.5 w-3.5 text-accent" />;
     if (type === 'comment') return <MessageCircle className="h-3.5 w-3.5 text-accent" />;
+    if (type === 'story') return <PenLine className="h-3.5 w-3.5 text-accent" />;
     if (type === 'verify') return <Mail className="h-3.5 w-3.5 text-accent" />;
     return <UserPlus className="h-3.5 w-3.5 text-forest" />;
   };
+
+  const dailyPrompt = getDailyPrompt();
 
   return (
     <div className="relative" ref={wrapperRef}>
@@ -113,6 +117,24 @@ export default function NotificationBell() {
           </div>
 
           <div className="max-h-[70vh] sm:max-h-[400px] overflow-y-auto divide-y divide-line/60">
+            <Link
+              to="/write"
+              onClick={() => setOpen(false)}
+              className="flex items-start gap-3 px-4 py-3 bg-accent-soft/45 hover:bg-accent-soft/75 transition-colors"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white shadow-sm mt-0.5">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                  Daily Spark · {dailyPrompt.title}
+                </p>
+                <p className="mt-0.5 text-xs text-ink leading-snug">
+                  {dailyPrompt.body}
+                </p>
+              </div>
+            </Link>
+
             {loading && items.length === 0 ? (
               <div className="py-10 text-center text-sm text-muted">Loading…</div>
             ) : items.length === 0 ? (

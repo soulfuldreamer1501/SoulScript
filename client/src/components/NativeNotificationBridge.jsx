@@ -5,8 +5,17 @@ import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { pickShuffledPrompts } from '../lib/writingPrompts';
 
 const CHANNEL_ID = 'soulscript_activity';
+const DAILY_CHANNEL_ID = 'soulscript_daily_inspiration';
+const DAILY_BASE_ID = 9100000;
+const DAILY_DAYS_AHEAD = 7;
+// 2 daily slots: 10:00 AM and 8:00 PM local time
+const DAILY_SLOTS = [
+  { hour: 10, minute: 0 },
+  { hour: 20, minute: 0 },
+];
 const POLL_INTERVAL_MS = 60000;
 const pushedKey = (userId) => `soulscript_pushed_notifs_${userId}`;
 
@@ -67,10 +76,63 @@ export default function NativeNotificationBridge() {
         await LocalNotifications.createChannel({
           id: CHANNEL_ID,
           name: 'SoulScript Activity',
-          description: 'Likes, comments, replies, and new followers on SoulScript',
+          description: 'Likes, comments, replies, new stories, and followers on SoulScript',
           importance: 4, // HIGH — pops banner & sound
           vibration: true,
         }).catch(() => {});
+
+        await LocalNotifications.createChannel({
+          id: DAILY_CHANNEL_ID,
+          name: 'Daily Writing Inspiration',
+          description: 'Two short daily prompts to inspire your next story',
+          importance: 3, // DEFAULT — gentle chime & banner
+          vibration: false,
+        }).catch(() => {});
+
+        // Schedule 2 random inspiring writing notifications per day for the next 7 days
+        const scheduleDailyInspiration = async () => {
+          try {
+            const totalSlots = DAILY_DAYS_AHEAD * DAILY_SLOTS.length;
+            const cancelIds = Array.from({ length: totalSlots }, (_, i) => ({
+              id: DAILY_BASE_ID + i + 1,
+            }));
+            await LocalNotifications.cancel({ notifications: cancelIds }).catch(() => {});
+
+            const prompts = pickShuffledPrompts(totalSlots);
+            const now = Date.now();
+            const notifications = [];
+            let promptIdx = 0;
+
+            for (let dayOffset = 0; dayOffset < DAILY_DAYS_AHEAD; dayOffset++) {
+              for (const slot of DAILY_SLOTS) {
+                const target = new Date();
+                target.setDate(target.getDate() + dayOffset);
+                target.setHours(slot.hour, slot.minute, 0, 0);
+                // Skip slots that already passed today
+                if (target.getTime() <= now + 60 * 1000) continue;
+
+                const prompt = prompts[promptIdx++];
+                notifications.push({
+                  id: DAILY_BASE_ID + promptIdx,
+                  channelId: DAILY_CHANNEL_ID,
+                  title: prompt.title,
+                  body: prompt.body,
+                  extra: { link: '/write' },
+                  schedule: { at: target },
+                  smallIcon: 'ic_launcher',
+                });
+              }
+            }
+
+            if (notifications.length > 0) {
+              await LocalNotifications.schedule({ notifications });
+            }
+          } catch {
+            // Silently skip if scheduling fails
+          }
+        };
+
+        await scheduleDailyInspiration();
 
         actionListener = await LocalNotifications.addListener(
           'localNotificationActionPerformed',
@@ -108,6 +170,8 @@ export default function NativeNotificationBridge() {
                   ? 'New Comment'
                   : item.type === 'reply'
                   ? 'New Reply'
+                  : item.type === 'story'
+                  ? 'New Story'
                   : 'New Follower';
 
               const body = item.storyTitle
