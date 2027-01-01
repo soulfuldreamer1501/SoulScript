@@ -95,7 +95,7 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-line/80 bg-paper/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 lg:gap-6 px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shadow-sm transition-transform group-hover:-rotate-3">
@@ -107,7 +107,7 @@ export default function Navbar() {
         </Link>
 
         {/* Desktop Nav Links */}
-        <nav className="hidden lg:flex items-center gap-6">
+        <nav className="hidden lg:flex items-center gap-5 shrink-0">
           <NavLink to="/" end className={navLinkClass}>
             Home
           </NavLink>
@@ -136,7 +136,7 @@ export default function Navbar() {
         </nav>
 
         {/* Search Input (Desktop) with live username & story suggestions */}
-        <div ref={searchRef} className="hidden md:block flex-1 max-w-xs relative">
+        <div ref={searchRef} className="hidden md:block flex-1 min-w-[220px] max-w-sm lg:max-w-md relative">
           <form onSubmit={handleSearch} className="relative">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
             <input

@@ -32,6 +32,7 @@ import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
 import {
   STORY_TEMPLATES,
   STORY_FONTS,
+  FONT_SIZE_PRESETS,
   getTemplateById,
   getFontById,
   saveStoryStyle,
@@ -69,6 +70,7 @@ export default function StoryEditorPage() {
   // Page Template & Font state
   const [selectedTemplateId, setSelectedTemplateId] = useState('default');
   const [selectedFontId, setSelectedFontId] = useState('source-serif');
+  const [selectedFontSizeId, setSelectedFontSizeId] = useState('md');
   const [showStylePicker, setShowStylePicker] = useState(true);
 
   // AI Grammar & Enhance state
@@ -112,6 +114,7 @@ export default function StoryEditorPage() {
           if (savedStyle) {
             setSelectedTemplateId(savedStyle.templateId || 'default');
             setSelectedFontId(savedStyle.fontId || 'source-serif');
+            setSelectedFontSizeId(savedStyle.fontSizeId || 'md');
           }
         }
       } catch (err) {
@@ -229,6 +232,7 @@ export default function StoryEditorPage() {
       saveStoryStyle([res.story.id, res.story.slug], {
         templateId: selectedTemplateId,
         fontId: selectedFontId,
+        fontSizeId: selectedFontSizeId,
       });
       showToast(
         status === 'published'
@@ -333,6 +337,8 @@ export default function StoryEditorPage() {
   const selectedCategoryName = categories.find((c) => c.slug === categorySlug)?.name || categorySlug;
   const activeTemplate = selectedTemplateId !== 'default' ? getTemplateById(selectedTemplateId) : null;
   const activeFont = getFontById(selectedFontId);
+  const activeFontSize =
+    FONT_SIZE_PRESETS.find((p) => p.id === selectedFontSizeId) || FONT_SIZE_PRESETS[1];
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
@@ -420,7 +426,7 @@ export default function StoryEditorPage() {
               }}
               template={activeTemplate}
               font={activeFont}
-              fontSizePx={19}
+              fontSizePx={activeFontSize.px}
               dropCap
             />
           </div>
@@ -459,7 +465,7 @@ export default function StoryEditorPage() {
             )}
             <div
               className="story-prose text-ink/95"
-              style={{ fontFamily: activeFont.family }}
+              style={{ fontFamily: activeFont.family, fontSize: `${activeFontSize.px}px` }}
             >
               {renderStoryParagraphs(content).length > 0 ? (
                 renderStoryParagraphs(content).map((p, idx) => (
@@ -750,7 +756,7 @@ export default function StoryEditorPage() {
                   </div>
                 </div>
 
-                {/* 13 Fonts */}
+                {/* 13 Fonts & Size */}
                 <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                   <div className="flex-1">
                     <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
@@ -774,6 +780,30 @@ export default function StoryEditorPage() {
                       ))}
                     </select>
                   </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
+                      Font Size ({activeFontSize.px}px)
+                    </label>
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-paper p-1">
+                      {FONT_SIZE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setSelectedFontSizeId(preset.id)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                            selectedFontSizeId === preset.id
+                              ? 'bg-accent text-white shadow-sm'
+                              : 'text-ink hover:bg-elevated'
+                          }`}
+                          title={`${preset.px}px`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   {activeTemplate && (
                     <button
                       type="button"
@@ -837,8 +867,8 @@ export default function StoryEditorPage() {
               onTouchEnd={syncSelection}
               rows={18}
               placeholder="Once upon a quiet evening…&#10;&#10;Press Enter twice to start a new paragraph."
-              style={{ fontFamily: activeFont.family }}
-              className={`w-full bg-transparent text-lg leading-[1.88] focus:outline-none resize-y min-h-[380px] ${
+              style={{ fontFamily: activeFont.family, fontSize: `${activeFontSize.px}px` }}
+              className={`w-full bg-transparent leading-[1.88] focus:outline-none resize-y min-h-[380px] ${
                 activeTemplate
                   ? activeTemplate.isDark
                     ? 'text-[#f4efe3] placeholder:text-white/40'

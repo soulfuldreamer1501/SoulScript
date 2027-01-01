@@ -300,11 +300,15 @@ export function getFontById(id) {
 
 const STORY_STYLES_KEY = 'soulscript_story_styles_v1';
 
-export function saveStoryStyle(keys, { templateId, fontId }) {
+export function saveStoryStyle(keys, { templateId, fontId, fontSizeId }) {
   try {
     const raw = localStorage.getItem(STORY_STYLES_KEY);
     const map = raw ? JSON.parse(raw) : {};
-    const entry = { templateId: templateId || 'default', fontId: fontId || 'source-serif' };
+    const entry = {
+      templateId: templateId || 'default',
+      fontId: fontId || 'source-serif',
+      fontSizeId: fontSizeId || 'md',
+    };
     keys.filter(Boolean).forEach((k) => {
       map[k] = entry;
     });
@@ -320,6 +324,7 @@ export function getStoryStyle(story) {
     return {
       templateId: story.templateId,
       fontId: story.fontId || getTemplateById(story.templateId).recommendedFont,
+      fontSizeId: story.fontSizeId || 'md',
     };
   }
   try {
