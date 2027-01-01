@@ -1008,6 +1008,47 @@ app.get('/api/categories', async (c) => {
 // ============================================================
 // STORIES
 // ============================================================
+const VOICE_NOTE_BUCKET = 'voice-notes';
+const MAX_VOICE_NOTE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_VOICE_NOTE_DURATION = 600; // 10 minutes max
+
+const ALLOWED_AUDIO_TYPES = new Map([
+  ['audio/webm', 'webm'],
+  ['audio/ogg', 'ogg'],
+  ['audio/mp4', 'm4a'],
+  ['audio/x-m4a', 'm4a'],
+  ['audio/mpeg', 'mp3'],
+  ['audio/mp3', 'mp3'],
+  ['audio/wav', 'wav'],
+  ['audio/x-wav', 'wav'],
+  ['audio/aac', 'aac'],
+]);
+
+function isValidVoiceNoteUrl(value) {
+  if (!value) return true;
+  if (/^https?:\/\//i.test(value)) return true;
+  if (/^data:audio\/[a-z0-9.+-]+(?:;[^,]+)?;base64,/i.test(value)) return true;
+  return false;
+}
+
+async function deleteStoredVoiceNote(supabase, url) {
+  if (!url) return;
+  const marker = `/storage/v1/object/public/${VOICE_NOTE_BUCKET}/`;
+  if (!url.includes(marker)) return;
+  const filePath = url.split(marker)[1]?.split('?')[0];
+  if (!filePath) return;
+  try {
+    await supabase.storage.from(VOICE_NOTE_BUCKET).remove([decodeURIComponent(filePath)]);
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+const voiceNoteUploadSchema = z.object({
+  dataUrl: z.string().min(40, 'Invalid audio recording.'),
+  duration: z.number().finite().min(0).max(MAX_VOICE_NOTE_DURATION).optional().default(0),
+});
+
 const storyInputSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(140),
   description: z.string().trim().max(320).optional().default(''),
@@ -1015,6 +1056,10 @@ const storyInputSchema = z.object({
   categorySlug: z.string().trim().min(1, 'Please choose a category.'),
   tags: z.array(z.string()).max(8).optional().default([]),
   status: z.enum(['draft', 'published']).optional().default('draft'),
+  voiceNoteUrl: z.string().trim().optional().default('').refine(isValidVoiceNoteUrl, {
+    message: 'Invalid voice note URL.',
+  }),
+  voiceNoteDuration: z.number().finite().min(0).max(MAX_VOICE_NOTE_DURATION).optional().default(0),
 });
 
 app.get('/api/stories/feed', async (c) => {
@@ -1211,6 +1256,63 @@ app.post('/api/stories/ai-assist', async (c) => {
   );
 });
 
+// Upload a recorded voice note for a story to Supabase Storage ("voice-notes" public bucket)
+app.post('/api/stories/voice-note', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = voiceNoteUploadSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0].message }, 400);
+  }
+
+  const match = /^data:(audio\/[a-z0-9.+-]+)(?:;[^,]+)?;base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+    parsed.data.dataUrl
+  );
+  if (!match) {
+    return c.json({ error: 'Unsupported audio format.' }, 400);
+  }
+
+  const rawMime = match[1].toLowerCase();
+  const ext = ALLOWED_AUDIO_TYPES.get(rawMime);
+  if (!ext) {
+    return c.json({ error: `Audio format "${rawMime}" is not supported.` }, 400);
+  }
+
+  const contentType =
+    rawMime === 'audio/mp3' ? 'audio/mpeg' : rawMime === 'audio/x-wav' ? 'audio/wav' : rawMime;
+  const bytes = base64ToUint8Array(match[2].replace(/\s+/g, ''));
+
+  if (bytes.byteLength === 0) {
+    return c.json({ error: 'Recording is empty. Please try again.' }, 400);
+  }
+  if (bytes.byteLength > MAX_VOICE_NOTE_BYTES) {
+    return c.json({ error: 'Voice note is larger than 5 MB. Please record a shorter clip.' }, 400);
+  }
+
+  const duration = Math.round(parsed.data.duration || 0);
+  const supabase = getSupabase(c.env);
+  const filePath = `${user.id}/voice-${Date.now()}-${randomHex(4)}.${ext}`;
+  const { error: uploadError } = await supabase.storage
+    .from(VOICE_NOTE_BUCKET)
+    .upload(filePath, bytes, { contentType, upsert: false });
+
+  if (uploadError) {
+    return c.json(
+      {
+        error: `Voice note upload failed: ${uploadError.message}. Make sure the public "${VOICE_NOTE_BUCKET}" bucket exists in Supabase Storage.`,
+      },
+      500
+    );
+  }
+
+  const { data: urlData } = supabase.storage.from(VOICE_NOTE_BUCKET).getPublicUrl(filePath);
+  const publicUrl = urlData?.publicUrl || '';
+
+  return c.json({ voiceNoteUrl: publicUrl, duration }, 201);
+});
+
 app.get('/api/stories/:idOrSlug', async (c) => {
   const viewer = await getAuthUser(c);
   const viewerId = viewer?.id || null;
@@ -1246,7 +1348,16 @@ app.post('/api/stories', async (c) => {
   const parsed = storyInputSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
 
-  const { title, description, content, categorySlug, tags, status } = parsed.data;
+  const {
+    title,
+    description,
+    content,
+    categorySlug,
+    tags,
+    status,
+    voiceNoteUrl,
+    voiceNoteDuration,
+  } = parsed.data;
   const modCheck = await moderateContent(
     `${title}\n${description}\n${content}\n${(tags || []).join(' ')}`,
     c.env
@@ -1271,6 +1382,8 @@ app.post('/api/stories', async (c) => {
     reading_time: calculateReadingTime(cleanContent),
     views_count: 0,
     cover_tone: pickCoverTone(categorySlug),
+    voice_note_url: voiceNoteUrl || '',
+    voice_note_duration: voiceNoteUrl ? Math.round(voiceNoteDuration || 0) : 0,
     published_at: status === 'published' ? now : null,
     created_at: now,
     updated_at: now,
@@ -1305,13 +1418,28 @@ app.put('/api/stories/:id', async (c) => {
   const parsed = storyInputSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
 
-  const { title, description, content, categorySlug, tags, status } = parsed.data;
+  const {
+    title,
+    description,
+    content,
+    categorySlug,
+    tags,
+    status,
+    voiceNoteUrl,
+    voiceNoteDuration,
+  } = parsed.data;
   const modCheck = await moderateContent(
     `${title}\n${description}\n${content}\n${(tags || []).join(' ')}`,
     c.env
   );
   if (modCheck.flagged) {
     return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
+
+  const previousVoiceNoteUrl = existing.voice_note_url || '';
+  const nextVoiceNoteUrl = voiceNoteUrl || '';
+  if (previousVoiceNoteUrl && previousVoiceNoteUrl !== nextVoiceNoteUrl) {
+    await deleteStoredVoiceNote(supabase, previousVoiceNoteUrl);
   }
 
   const cleanContent = sanitizeText(content);
@@ -1323,6 +1451,8 @@ app.put('/api/stories/:id', async (c) => {
     category_slug: categorySlug,
     reading_time: calculateReadingTime(cleanContent),
     cover_tone: pickCoverTone(categorySlug),
+    voice_note_url: nextVoiceNoteUrl,
+    voice_note_duration: nextVoiceNoteUrl ? Math.round(voiceNoteDuration || 0) : 0,
     status,
     published_at: status === 'published' && !existing.published_at ? now : existing.published_at,
     updated_at: now,
@@ -1347,9 +1477,17 @@ app.delete('/api/stories/:id', async (c) => {
 
   const id = c.req.param('id');
   const supabase = getSupabase(c.env);
-  const { data: existing } = await supabase.from('stories').select('id, author_id').eq('id', id).maybeSingle();
+  const { data: existing } = await supabase
+    .from('stories')
+    .select('id, author_id, voice_note_url')
+    .eq('id', id)
+    .maybeSingle();
   if (!existing) return c.json({ error: 'Story not found.' }, 404);
   if (existing.author_id !== user.id) return c.json({ error: 'You can only delete your own stories.' }, 403);
+
+  if (existing.voice_note_url) {
+    await deleteStoredVoiceNote(supabase, existing.voice_note_url);
+  }
 
   await supabase.from('stories').delete().eq('id', id);
   return c.json({ message: 'Story deleted successfully.' });
@@ -1626,6 +1764,28 @@ app.get('/api/users/me/notifications', async (c) => {
       link: `/profile/${actor.username}`,
       createdAt: f.created_at,
     });
+  }
+
+  // New published stories from writers I follow
+  const followingIds = new Set(
+    db.followers.filter((f) => f.follower_id === meId).map((f) => f.following_id)
+  );
+  if (followingIds.size > 0) {
+    for (const story of db.stories) {
+      if (story.status !== 'published' || !followingIds.has(story.author_id)) continue;
+      const actor = db.users.find((u) => u.id === story.author_id);
+      if (!actor) continue;
+      notifications.push({
+        id: `story-${story.id}`,
+        type: 'story',
+        actor: { id: actor.id, username: actor.username, displayName: actor.display_name, avatarUrl: actor.avatar_url || '' },
+        message: 'published a new story',
+        storyTitle: story.title,
+        snippet: String(story.description || '').slice(0, 90),
+        link: `/story/${story.slug}`,
+        createdAt: story.published_at || story.created_at,
+      });
+    }
   }
 
   notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
