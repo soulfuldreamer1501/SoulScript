@@ -46,6 +46,7 @@ export default function StoryEditorPage() {
   const [correctingGrammar, setCorrectingGrammar] = useState(false);
   const [grammarSuggestion, setGrammarSuggestion] = useState('');
   const [currentStatus, setCurrentStatus] = useState('draft');
+  const [visibility, setVisibility] = useState('public'); // public | community
   const [voiceNoteUrl, setVoiceNoteUrl] = useState('');
   const [voiceNoteDuration, setVoiceNoteDuration] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -77,6 +78,7 @@ export default function StoryEditorPage() {
           setCategorySlug(data.story.category?.slug || 'personal-experiences');
           setTags(data.story.tags || []);
           setCurrentStatus(data.story.status);
+          setVisibility(data.story.visibility || 'public');
           setVoiceNoteUrl(data.story.voiceNoteUrl || '');
           setVoiceNoteDuration(data.story.voiceNoteDuration || 0);
         }
@@ -178,6 +180,7 @@ export default function StoryEditorPage() {
         categorySlug,
         tags,
         status,
+        visibility,
         voiceNoteUrl,
         voiceNoteDuration,
       };
@@ -435,8 +438,8 @@ export default function StoryEditorPage() {
             className="w-full bg-transparent font-reading text-lg text-muted placeholder:text-muted/50 focus:outline-none resize-none border-b border-line pb-4"
           />
 
-          {/* Metadata Row: Category & Tags */}
-          <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-line bg-surface p-4">
+          {/* Metadata Row: Category, Visibility & Tags */}
+          <div className="grid gap-4 sm:grid-cols-3 rounded-2xl border border-line bg-surface p-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-2">
                 Category / Genre
@@ -451,6 +454,20 @@ export default function StoryEditorPage() {
                     {cat.name}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-2">
+                Who can read?
+              </label>
+              <select
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value)}
+                className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-accent focus:outline-none"
+              >
+                <option value="public">Everyone (Public)</option>
+                <option value="community">My Community Only</option>
               </select>
             </div>
 

@@ -172,6 +172,10 @@ export default function NativeNotificationBridge() {
                   ? 'New Reply'
                   : item.type === 'story'
                   ? 'New Story'
+                  : item.type === 'community_request'
+                  ? 'Community Request'
+                  : item.type === 'community_approved'
+                  ? 'Welcome to the Community'
                   : 'New Follower';
 
               const body = item.storyTitle

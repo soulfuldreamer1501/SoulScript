@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
-import { Home, Compass, PenLine, Bookmark, User } from 'lucide-react';
+import { Home, Compass, PenLine, Users, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Avatar from './Avatar';
 
@@ -65,7 +65,7 @@ export default function MobileBottomNav() {
           <span className="mt-0.5 text-[10px] font-semibold text-accent">Write</span>
         </NavLink>
 
-        {renderTab('/bookmarks', 'Saved', Bookmark)}
+        {renderTab('/community', 'Community', Users)}
         {renderTab(
           isAuthenticated ? '/dashboard' : '/auth',
           isAuthenticated ? 'Profile' : 'Sign in',

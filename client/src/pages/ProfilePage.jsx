@@ -9,6 +9,10 @@ import {
   Lock,
   X,
   PenLine,
+  Users,
+  UserPlus,
+  Clock,
+  Check,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -86,6 +90,37 @@ export default function ProfilePage() {
     }
   };
 
+  const handleCommunityAction = async () => {
+    const cm = data?.community;
+    if (!cm) return;
+    if (!isAuthenticated) {
+      showToast('Sign in to join this community.', 'info');
+      navigate('/auth');
+      return;
+    }
+    if (cm.membershipStatus === 'owner') {
+      navigate('/community?tab=mine');
+      return;
+    }
+    try {
+      if (cm.membershipStatus === 'pending' || cm.membershipStatus === 'approved') {
+        await api.leaveCommunity(cm.id);
+        showToast(
+          cm.membershipStatus === 'pending'
+            ? 'Join request cancelled.'
+            : `Left ${cm.name}.`,
+          'info'
+        );
+      } else {
+        await api.requestJoinCommunity(cm.id);
+        showToast(`Request sent to join ${cm.name}!`, 'success');
+      }
+      loadProfile();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -130,7 +165,7 @@ export default function ProfilePage() {
     );
   }
 
-  const { profile, isOwner, publishedStories, drafts, canSeeLikes, likedStories, canSeeBookmarks, bookmarkedStories } = data;
+  const { profile, community, isOwner, publishedStories, drafts, canSeeLikes, likedStories, canSeeBookmarks, bookmarkedStories } = data;
 
   const tabs = [
     { id: 'published', label: 'Published', count: publishedStories.length, icon: BookOpen },
@@ -188,6 +223,59 @@ export default function ProfilePage() {
                   Joined {formatDate(profile.createdAt)}
                 </div>
               </div>
+
+              {/* Community chip directly inside the bio area */}
+              {community ? (
+                <div className="mt-4 inline-flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-paper px-3.5 py-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Users className="h-3.5 w-3.5 text-accent shrink-0" />
+                    <span className="font-semibold text-ink">{community.name}</span>
+                    <span className="text-muted">· {community.membersCount} members</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCommunityAction}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      community.membershipStatus === 'owner'
+                        ? 'bg-elevated text-ink hover:bg-accent hover:text-white'
+                        : community.membershipStatus === 'approved'
+                        ? 'bg-accent-soft text-accent'
+                        : community.membershipStatus === 'pending'
+                        ? 'border border-amber-400/50 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300'
+                        : 'bg-accent text-white hover:bg-accent-hover'
+                    }`}
+                  >
+                    {community.membershipStatus === 'owner' ? (
+                      'Manage'
+                    ) : community.membershipStatus === 'approved' ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        Member
+                      </>
+                    ) : community.membershipStatus === 'pending' ? (
+                      <>
+                        <Clock className="h-3 w-3" />
+                        Requested
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-3 w-3" />
+                        Join community
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : isOwner ? (
+                <div className="mt-4">
+                  <Link
+                    to="/community?tab=mine"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-accent/60 bg-accent-soft/40 px-3.5 py-1.5 text-xs font-semibold text-accent hover:bg-accent-soft transition-colors"
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    Start your community
+                  </Link>
+                </div>
+              ) : null}
             </div>
           </div>
 

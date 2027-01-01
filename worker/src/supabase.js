@@ -24,6 +24,8 @@ export async function loadSnapshot(supabase) {
     likesRes,
     followersRes,
     bookmarksRes,
+    communitiesRes,
+    communityMembersRes,
   ] = await Promise.all([
     supabase.from('users').select('*'),
     supabase.from('categories').select('*').order('id', { ascending: true }),
@@ -33,6 +35,8 @@ export async function loadSnapshot(supabase) {
     supabase.from('likes').select('user_id, story_id, created_at'),
     supabase.from('followers').select('follower_id, following_id, created_at'),
     supabase.from('bookmarks').select('user_id, story_id, created_at'),
+    supabase.from('communities').select('*'),
+    supabase.from('community_members').select('*'),
   ]);
 
   const err =
@@ -55,6 +59,58 @@ export async function loadSnapshot(supabase) {
     likes: likesRes.data || [],
     followers: followersRes.data || [],
     bookmarks: bookmarksRes.data || [],
+    communities: communitiesRes.error ? [] : communitiesRes.data || [],
+    communityMembers: communityMembersRes.error ? [] : communityMembersRes.data || [],
+  };
+}
+
+export function canViewStory(db, story, viewerId = null) {
+  if (!story) return false;
+  if (story.status === 'draft') {
+    return Boolean(viewerId && story.author_id === viewerId);
+  }
+  const visibility = story.visibility || 'public';
+  if (visibility !== 'community') return true;
+  if (!viewerId) return false;
+  if (story.author_id === viewerId) return true;
+  const community = (db.communities || []).find((cm) => cm.owner_id === story.author_id);
+  if (!community) return false;
+  return (db.communityMembers || []).some(
+    (m) => m.community_id === community.id && m.user_id === viewerId && m.status === 'approved'
+  );
+}
+
+export function enrichCommunity(db, community, viewerId = null) {
+  if (!community) return null;
+  const owner = db.users.find((u) => u.id === community.owner_id);
+  const members = (db.communityMembers || []).filter((m) => m.community_id === community.id);
+  const approvedCount = members.filter((m) => m.status === 'approved').length;
+  const pendingCount = members.filter((m) => m.status === 'pending').length;
+  const communityStoriesCount = db.stories.filter(
+    (s) => s.author_id === community.owner_id && s.status === 'published' && s.visibility === 'community'
+  ).length;
+
+  let membershipStatus = 'none';
+  if (viewerId) {
+    if (viewerId === community.owner_id) {
+      membershipStatus = 'owner';
+    } else {
+      const row = members.find((m) => m.user_id === viewerId);
+      if (row) membershipStatus = row.status; // 'pending' | 'approved'
+    }
+  }
+
+  return {
+    id: community.id,
+    name: community.name,
+    description: community.description || '',
+    owner: publicUser(owner),
+    membersCount: approvedCount,
+    pendingCount: viewerId === community.owner_id ? pendingCount : 0,
+    communityStoriesCount,
+    membershipStatus,
+    createdAt: community.created_at,
+    updatedAt: community.updated_at,
   };
 }
 
@@ -97,6 +153,7 @@ export function enrichStory(db, story, viewerId = null) {
     readingTime: story.reading_time,
     viewsCount: story.views_count || 0,
     coverTone: story.cover_tone || 'amber',
+    visibility: story.visibility || 'public',
     voiceNoteUrl: story.voice_note_url || '',
     voiceNoteDuration: Number(story.voice_note_duration) || 0,
     likesCount,

@@ -2,7 +2,14 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { enrichStory, enrichWriter, getSupabase, loadSnapshot } from './supabase.js';
+import {
+  canViewStory,
+  enrichCommunity,
+  enrichStory,
+  enrichWriter,
+  getSupabase,
+  loadSnapshot,
+} from './supabase.js';
 import { moderateContent } from './moderation.js';
 import {
   base64ToUint8Array,
@@ -1056,6 +1063,7 @@ const storyInputSchema = z.object({
   categorySlug: z.string().trim().min(1, 'Please choose a category.'),
   tags: z.array(z.string()).max(8).optional().default([]),
   status: z.enum(['draft', 'published']).optional().default('draft'),
+  visibility: z.enum(['public', 'community']).optional().default('public'),
   voiceNoteUrl: z.string().trim().optional().default('').refine(isValidVoiceNoteUrl, {
     message: 'Invalid voice note URL.',
   }),
@@ -1066,7 +1074,9 @@ app.get('/api/stories/feed', async (c) => {
   const viewer = await getAuthUser(c);
   const viewerId = viewer?.id || null;
   const db = await loadSnapshot(getSupabase(c.env));
-  const published = db.stories.filter((s) => s.status === 'published');
+  const published = db.stories.filter(
+    (s) => s.status === 'published' && (s.visibility || 'public') === 'public'
+  );
   const enriched = published.map((s) => {
     const { content: _omit, ...card } = enrichStory(db, s, viewerId);
     return card;
@@ -1144,7 +1154,9 @@ app.get('/api/stories', async (c) => {
   const sort = String(c.req.query('sort') || 'recent').toLowerCase();
   const limit = Math.min(50, Math.max(1, Number(c.req.query('limit')) || 24));
 
-  let stories = db.stories.filter((s) => s.status === 'published');
+  let stories = db.stories.filter(
+    (s) => s.status === 'published' && canViewStory(db, s, viewerId) && (s.visibility || 'public') === 'public'
+  );
   if (category && category !== 'all') {
     stories = stories.filter((s) => s.category_slug.toLowerCase() === category);
   }
@@ -1321,7 +1333,7 @@ app.get('/api/stories/:idOrSlug', async (c) => {
   const db = await loadSnapshot(supabase);
   const story = db.stories.find((s) => s.id === key || s.slug === key);
 
-  if (!story || (story.status === 'draft' && story.author_id !== viewerId)) {
+  if (!story || !canViewStory(db, story, viewerId)) {
     return c.json({ error: 'Story not found.' }, 404);
   }
 
@@ -1332,7 +1344,13 @@ app.get('/api/stories/:idOrSlug', async (c) => {
 
   const enriched = enrichStory(db, story, viewerId);
   const moreFromAuthor = db.stories
-    .filter((s) => s.author_id === story.author_id && s.id !== story.id && s.status === 'published')
+    .filter(
+      (s) =>
+        s.author_id === story.author_id &&
+        s.id !== story.id &&
+        s.status === 'published' &&
+        canViewStory(db, s, viewerId)
+    )
     .sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at))
     .slice(0, 3)
     .map((s) => enrichStory(db, s, viewerId));
@@ -1355,6 +1373,7 @@ app.post('/api/stories', async (c) => {
     categorySlug,
     tags,
     status,
+    visibility,
     voiceNoteUrl,
     voiceNoteDuration,
   } = parsed.data;
@@ -1379,6 +1398,7 @@ app.post('/api/stories', async (c) => {
     content: cleanContent,
     category_slug: categorySlug,
     status,
+    visibility: visibility || 'public',
     reading_time: calculateReadingTime(cleanContent),
     views_count: 0,
     cover_tone: pickCoverTone(categorySlug),
@@ -1425,6 +1445,7 @@ app.put('/api/stories/:id', async (c) => {
     categorySlug,
     tags,
     status,
+    visibility,
     voiceNoteUrl,
     voiceNoteDuration,
   } = parsed.data;
@@ -1451,6 +1472,7 @@ app.put('/api/stories/:id', async (c) => {
     category_slug: categorySlug,
     reading_time: calculateReadingTime(cleanContent),
     cover_tone: pickCoverTone(categorySlug),
+    visibility: visibility || existing.visibility || 'public',
     voice_note_url: nextVoiceNoteUrl,
     voice_note_duration: nextVoiceNoteUrl ? Math.round(voiceNoteDuration || 0) : 0,
     status,
@@ -1766,26 +1788,67 @@ app.get('/api/users/me/notifications', async (c) => {
     });
   }
 
-  // New published stories from writers I follow
+  // New published stories from writers I follow (respecting community visibility)
   const followingIds = new Set(
     db.followers.filter((f) => f.follower_id === meId).map((f) => f.following_id)
   );
   if (followingIds.size > 0) {
     for (const story of db.stories) {
       if (story.status !== 'published' || !followingIds.has(story.author_id)) continue;
+      if (!canViewStory(db, story, meId)) continue;
       const actor = db.users.find((u) => u.id === story.author_id);
       if (!actor) continue;
       notifications.push({
         id: `story-${story.id}`,
         type: 'story',
         actor: { id: actor.id, username: actor.username, displayName: actor.display_name, avatarUrl: actor.avatar_url || '' },
-        message: 'published a new story',
+        message:
+          story.visibility === 'community'
+            ? 'shared a community story'
+            : 'published a new story',
         storyTitle: story.title,
         snippet: String(story.description || '').slice(0, 90),
         link: `/story/${story.slug}`,
         createdAt: story.published_at || story.created_at,
       });
     }
+  }
+
+  // Pending join requests to MY community
+  const myCommunity = (db.communities || []).find((cm) => cm.owner_id === meId);
+  if (myCommunity) {
+    for (const m of db.communityMembers || []) {
+      if (m.community_id !== myCommunity.id || m.status !== 'pending') continue;
+      const actor = db.users.find((u) => u.id === m.user_id);
+      if (!actor) continue;
+      notifications.push({
+        id: `comm-req-${m.community_id}-${m.user_id}`,
+        type: 'community_request',
+        actor: { id: actor.id, username: actor.username, displayName: actor.display_name, avatarUrl: actor.avatar_url || '' },
+        message: `requested to join your community`,
+        storyTitle: myCommunity.name,
+        link: '/community?tab=mine',
+        createdAt: m.created_at,
+      });
+    }
+  }
+
+  // Approved membership notifications for communities I joined
+  for (const m of db.communityMembers || []) {
+    if (m.user_id !== meId || m.status !== 'approved') continue;
+    const cm = (db.communities || []).find((item) => item.id === m.community_id);
+    if (!cm) continue;
+    const owner = db.users.find((u) => u.id === cm.owner_id);
+    if (!owner) continue;
+    notifications.push({
+      id: `comm-app-${m.community_id}`,
+      type: 'community_approved',
+      actor: { id: owner.id, username: owner.username, displayName: owner.display_name, avatarUrl: owner.avatar_url || '' },
+      message: `approved your request to join`,
+      storyTitle: cm.name,
+      link: '/community?tab=feed',
+      createdAt: m.updated_at || m.created_at,
+    });
   }
 
   notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -1986,8 +2049,12 @@ app.get('/api/users/:username', async (c) => {
 
   const isOwner = viewerId === user.id;
   const profile = enrichWriter(db, user, viewerId);
+  const userCommunityRaw = (db.communities || []).find((cm) => cm.owner_id === user.id);
+  const community = userCommunityRaw ? enrichCommunity(db, userCommunityRaw, viewerId) : null;
   const publishedStories = db.stories
-    .filter((s) => s.author_id === user.id && s.status === 'published')
+    .filter(
+      (s) => s.author_id === user.id && s.status === 'published' && canViewStory(db, s, viewerId)
+    )
     .sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at))
     .map((s) => enrichStory(db, s, viewerId));
   const drafts = isOwner
@@ -2017,6 +2084,7 @@ app.get('/api/users/:username', async (c) => {
 
   return c.json({
     profile,
+    community,
     isOwner,
     publishedStories,
     drafts,
@@ -2062,6 +2130,288 @@ app.post('/api/users/:username/follow', async (c) => {
     .eq('following_id', target.id);
 
   return c.json({ following, followersCount: count || 0 });
+});
+
+// ============================================================
+// COMMUNITIES
+// ============================================================
+const communitySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Community name must be at least 2 characters.')
+    .max(80, 'Community name must be 80 characters or fewer.'),
+  description: z.string().trim().max(300, 'Description must be 300 characters or fewer.').optional().default(''),
+});
+
+// List / search all communities
+app.get('/api/communities', async (c) => {
+  const viewer = await getAuthUser(c);
+  const viewerId = viewer?.id || null;
+  const q = String(c.req.query('q') || '').trim().toLowerCase();
+  const db = await loadSnapshot(getSupabase(c.env));
+
+  let list = (db.communities || []).map((cm) => enrichCommunity(db, cm, viewerId));
+  if (q) {
+    list = list.filter((cm) =>
+      `${cm.name} ${cm.description} ${cm.owner?.username || ''} ${cm.owner?.displayName || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }
+  list.sort((a, b) => b.membersCount - a.membersCount || new Date(b.createdAt) - new Date(a.createdAt));
+
+  return c.json({ communities: list });
+});
+
+// Get my community, pending requests, approved members, joined communities, and community-only stories feed
+app.get('/api/communities/mine', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const db = await loadSnapshot(getSupabase(c.env));
+  const myCommunityRaw = (db.communities || []).find((cm) => cm.owner_id === user.id);
+  const myCommunity = myCommunityRaw ? enrichCommunity(db, myCommunityRaw, user.id) : null;
+
+  let pendingRequests = [];
+  let members = [];
+  if (myCommunityRaw) {
+    const rows = (db.communityMembers || []).filter((m) => m.community_id === myCommunityRaw.id);
+    pendingRequests = rows
+      .filter((m) => m.status === 'pending')
+      .map((m) => {
+        const u = db.users.find((usr) => usr.id === m.user_id);
+        return u ? { ...publicUser(u), requestedAt: m.created_at } : null;
+      })
+      .filter(Boolean);
+    members = rows
+      .filter((m) => m.status === 'approved')
+      .map((m) => {
+        const u = db.users.find((usr) => usr.id === m.user_id);
+        return u ? { ...publicUser(u), joinedAt: m.updated_at || m.created_at } : null;
+      })
+      .filter(Boolean);
+  }
+
+  const joinedMemberships = (db.communityMembers || []).filter(
+    (m) => m.user_id === user.id && m.status === 'approved'
+  );
+  const joinedCommunities = joinedMemberships
+    .map((m) => (db.communities || []).find((cm) => cm.id === m.community_id))
+    .filter(Boolean)
+    .map((cm) => enrichCommunity(db, cm, user.id));
+
+  const pendingCommunities = (db.communityMembers || [])
+    .filter((m) => m.user_id === user.id && m.status === 'pending')
+    .map((m) => (db.communities || []).find((cm) => cm.id === m.community_id))
+    .filter(Boolean)
+    .map((cm) => enrichCommunity(db, cm, user.id));
+
+  const allowedOwnerIds = new Set([
+    user.id,
+    ...joinedCommunities.map((cm) => cm.owner?.id).filter(Boolean),
+  ]);
+
+  const feed = db.stories
+    .filter(
+      (s) =>
+        s.status === 'published' &&
+        s.visibility === 'community' &&
+        allowedOwnerIds.has(s.author_id)
+    )
+    .sort((a, b) => new Date(b.published_at || b.created_at) - new Date(a.published_at || a.created_at))
+    .map((s) => enrichStory(db, s, user.id));
+
+  return c.json({
+    myCommunity,
+    pendingRequests,
+    members,
+    joinedCommunities,
+    pendingCommunities,
+    feed,
+  });
+});
+
+// Create my community (one per user)
+app.post('/api/communities', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = communitySchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+
+  const name = sanitizeText(parsed.data.name, 80);
+  const description = sanitizeText(parsed.data.description, 300);
+
+  const modCheck = await moderateContent(`${name}\n${description}`, c.env);
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase
+    .from('communities')
+    .select('id')
+    .eq('owner_id', user.id)
+    .maybeSingle();
+
+  if (existing) {
+    return c.json({ error: 'You already have a community. You can edit it anytime.' }, 409);
+  }
+
+  const now = new Date().toISOString();
+  const community = {
+    id: crypto.randomUUID(),
+    owner_id: user.id,
+    name,
+    description,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const { error: insErr } = await supabase.from('communities').insert(community);
+  if (insErr) {
+    return c.json(
+      {
+        error: `Could not create community: ${insErr.message}. Make sure supabase/communities.sql has been run.`,
+      },
+      500
+    );
+  }
+
+  const db = await loadSnapshot(supabase);
+  return c.json({ community: enrichCommunity(db, community, user.id) }, 201);
+});
+
+// Update my community
+app.put('/api/communities/mine', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = communitySchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+
+  const name = sanitizeText(parsed.data.name, 80);
+  const description = sanitizeText(parsed.data.description, 300);
+
+  const modCheck = await moderateContent(`${name}\n${description}`, c.env);
+  if (modCheck.flagged) {
+    return c.json({ error: modCheck.message, moderated: true }, 400);
+  }
+
+  const supabase = getSupabase(c.env);
+  const { data: existing } = await supabase
+    .from('communities')
+    .select('*')
+    .eq('owner_id', user.id)
+    .maybeSingle();
+
+  if (!existing) {
+    return c.json({ error: 'You have not started a community yet.' }, 404);
+  }
+
+  const updates = { name, description, updated_at: new Date().toISOString() };
+  const { error: updErr } = await supabase.from('communities').update(updates).eq('id', existing.id);
+  if (updErr) return c.json({ error: updErr.message }, 400);
+
+  const db = await loadSnapshot(supabase);
+  return c.json({ community: enrichCommunity(db, { ...existing, ...updates }, user.id) });
+});
+
+// Request to join a community
+app.post('/api/communities/:id/request', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const communityId = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  const { data: community } = await supabase
+    .from('communities')
+    .select('*')
+    .eq('id', communityId)
+    .maybeSingle();
+
+  if (!community) return c.json({ error: 'Community not found.' }, 404);
+  if (community.owner_id === user.id) {
+    return c.json({ error: 'You already own this community.' }, 400);
+  }
+
+  const { data: existing } = await supabase
+    .from('community_members')
+    .select('status')
+    .eq('community_id', communityId)
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (existing) {
+    return c.json({ status: existing.status });
+  }
+
+  const now = new Date().toISOString();
+  const { error: insErr } = await supabase.from('community_members').insert({
+    community_id: communityId,
+    user_id: user.id,
+    status: 'pending',
+    created_at: now,
+    updated_at: now,
+  });
+
+  if (insErr) return c.json({ error: insErr.message }, 400);
+  return c.json({ status: 'pending', message: 'Join request sent!' }, 201);
+});
+
+// Cancel pending request or leave a community
+app.delete('/api/communities/:id/leave', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const communityId = c.req.param('id');
+  const supabase = getSupabase(c.env);
+  await supabase
+    .from('community_members')
+    .delete()
+    .eq('community_id', communityId)
+    .eq('user_id', user.id);
+
+  return c.json({ status: 'none' });
+});
+
+// Owner approves or rejects/removes a member or join request
+app.post('/api/communities/mine/requests/:userId', async (c) => {
+  const { user, error } = await requireUser(c);
+  if (error) return error;
+
+  const targetUserId = c.req.param('userId');
+  const body = await c.req.json().catch(() => ({}));
+  const action = body?.action === 'approve' ? 'approve' : 'reject';
+
+  const supabase = getSupabase(c.env);
+  const { data: myCommunity } = await supabase
+    .from('communities')
+    .select('id')
+    .eq('owner_id', user.id)
+    .maybeSingle();
+
+  if (!myCommunity) return c.json({ error: 'You do not have a community yet.' }, 404);
+
+  if (action === 'approve') {
+    const { error: updErr } = await supabase
+      .from('community_members')
+      .update({ status: 'approved', updated_at: new Date().toISOString() })
+      .eq('community_id', myCommunity.id)
+      .eq('user_id', targetUserId);
+    if (updErr) return c.json({ error: updErr.message }, 400);
+    return c.json({ status: 'approved' });
+  }
+
+  await supabase
+    .from('community_members')
+    .delete()
+    .eq('community_id', myCommunity.id)
+    .eq('user_id', targetUserId);
+  return c.json({ status: 'none' });
 });
 
 app.notFound((c) => c.json({ error: `Route not found: ${c.req.method} ${c.req.path}` }, 404));

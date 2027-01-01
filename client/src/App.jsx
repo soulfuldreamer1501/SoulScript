@@ -22,6 +22,7 @@ import DashboardPage from './pages/DashboardPage';
 import AuthPage from './pages/AuthPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import TermsPage from './pages/TermsPage';
+import CommunityPage from './pages/CommunityPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 function OAuthRedirectWatcher() {
@@ -73,6 +74,7 @@ export default function App() {
                   <Route path="/auth" element={<AuthPage />} />
                   <Route path="/verify-email" element={<VerifyEmailPage />} />
                   <Route path="/terms" element={<TermsPage />} />
+                  <Route path="/community" element={<CommunityPage />} />
                   <Route
                     path="/dashboard"
                     element={

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, MessageCircle, Bookmark, Clock, Mic } from 'lucide-react';
+import { Heart, MessageCircle, Bookmark, Clock, Mic, Users } from 'lucide-react';
 import Avatar from './Avatar';
 import { formatCount, formatDate } from '../lib/utils';
 
@@ -72,8 +72,9 @@ export default function StoryCard({ story, variant = 'default', onLike, onBookma
       {/* Editorial tinted banner */}
       <Link to={storyUrl} className={`relative block h-36 ${toneClass} p-5 flex flex-col justify-between overflow-hidden`}>
         <div className="flex items-center justify-between relative z-10">
-          <span className="rounded-full bg-surface/85 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold tracking-wide text-ink shadow-sm">
-            {story.category?.name}
+          <span className="rounded-full bg-surface/85 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold tracking-wide text-ink shadow-sm inline-flex items-center gap-1">
+            {story.visibility === 'community' && <Users className="h-3 w-3 text-accent" />}
+            {story.visibility === 'community' ? 'Community' : story.category?.name}
           </span>
           <div className="flex items-center gap-1.5">
             {story.voiceNoteUrl && (

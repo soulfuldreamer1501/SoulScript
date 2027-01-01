@@ -164,4 +164,17 @@ export const api = {
   uploadAvatar: (dataUrl) => request('/users/me/avatar', { method: 'POST', body: JSON.stringify({ dataUrl }) }),
   removeAvatar: () => request('/users/me/avatar', { method: 'DELETE' }),
   toggleFollow: (username) => request(`/users/${encodeURIComponent(username)}/follow`, { method: 'POST' }),
+
+  // Communities
+  communities: (q = '') => request(`/communities${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  myCommunityData: () => request('/communities/mine'),
+  createCommunity: (body) => request('/communities', { method: 'POST', body: JSON.stringify(body) }),
+  updateCommunity: (body) => request('/communities/mine', { method: 'PUT', body: JSON.stringify(body) }),
+  requestJoinCommunity: (id) => request(`/communities/${encodeURIComponent(id)}/request`, { method: 'POST' }),
+  leaveCommunity: (id) => request(`/communities/${encodeURIComponent(id)}/leave`, { method: 'DELETE' }),
+  respondCommunityRequest: (userId, action) =>
+    request(`/communities/mine/requests/${encodeURIComponent(userId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
 };

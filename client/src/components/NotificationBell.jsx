@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Heart, MessageCircle, UserPlus, CheckCheck, CornerDownRight, Mail, PenLine, Sparkles } from 'lucide-react';
+import { Bell, Heart, MessageCircle, UserPlus, CheckCheck, CornerDownRight, Mail, PenLine, Sparkles, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import Avatar from './Avatar';
@@ -77,6 +77,9 @@ export default function NotificationBell() {
     if (type === 'reply') return <CornerDownRight className="h-3.5 w-3.5 text-accent" />;
     if (type === 'comment') return <MessageCircle className="h-3.5 w-3.5 text-accent" />;
     if (type === 'story') return <PenLine className="h-3.5 w-3.5 text-accent" />;
+    if (type === 'community_request' || type === 'community_approved') {
+      return <Users className="h-3.5 w-3.5 text-accent" />;
+    }
     if (type === 'verify') return <Mail className="h-3.5 w-3.5 text-accent" />;
     return <UserPlus className="h-3.5 w-3.5 text-forest" />;
   };
