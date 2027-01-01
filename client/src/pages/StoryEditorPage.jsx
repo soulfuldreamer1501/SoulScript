@@ -259,25 +259,6 @@ export default function StoryEditorPage() {
       return;
     }
 
-    // Instant offline rule-based grammar check (<5ms, zero network delay!)
-    if (mode === 'grammar') {
-      const { corrected, changesCount } = runOfflineGrammarCheck(targetText);
-      if (changesCount === 0 || corrected === targetText) {
-        showToast('No obvious grammar or spelling mistakes found!', 'success');
-        return;
-      }
-      setAiModal({
-        mode: 'grammar',
-        original: targetText,
-        suggestion: corrected,
-        start: hasSelection ? selection.start : 0,
-        end: hasSelection ? selection.end : content.length,
-        isSelection: hasSelection,
-        changesCount,
-      });
-      return;
-    }
-
     if (mode === 'enhance' && !hasSelection) {
       showToast('Highlight / select a sentence or text first to enhance it.', 'info');
       return;
@@ -285,14 +266,18 @@ export default function StoryEditorPage() {
 
     setAiLoading(mode);
     try {
-      const res = await api.aiAssist({ text: selection.text, mode: 'enhance' });
+      const res = await api.aiAssist({ text: targetText, mode });
+      if (mode === 'grammar' && (!res.result || res.result.trim() === targetText.trim())) {
+        showToast('Your text looks grammatically clear!', 'success');
+        return;
+      }
       setAiModal({
-        mode: 'enhance',
-        original: selection.text,
+        mode,
+        original: targetText,
         suggestion: res.result,
-        start: selection.start,
-        end: selection.end,
-        isSelection: true,
+        start: hasSelection ? selection.start : 0,
+        end: hasSelection ? selection.end : content.length,
+        isSelection: hasSelection,
       });
     } catch (err) {
       showToast(err.message || 'AI request failed. Please try again.', 'error');

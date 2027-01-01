@@ -1257,24 +1257,28 @@ app.post('/api/stories/ai-assist', async (c) => {
       ? `You are an expert literary editor for SoulScript. Enhance the selected text below to improve flow, clarity, rhythm, and vivid storytelling while strictly preserving the author's original meaning, perspective, tone, paragraph breaks, and language (English, Hindi, Hinglish, etc.). Avoid clichés or over-dramatic AI phrases. Return ONLY the improved text with no explanations, quotes, or markdown.`
       : `You are a careful proofreader for SoulScript. Fix ONLY spelling, grammar, punctuation, and awkward phrasing in the text below while strictly preserving the author's voice, meaning, paragraph breaks, and language (English, Hindi, Hinglish, etc.). Return ONLY the corrected text with no explanations, quotes, or markdown.`;
 
-  // Strictly use Groq (GRAMMAR_KEY_GROQ / GROQ_API_KEY) to enhance selected text
-  if (mode === 'enhance') {
-    const groqKey = String(c.env?.GRAMMAR_KEY_GROQ || c.env?.GROQ_API_KEY || '').trim();
-    if (!groqKey) {
-      return c.json(
-        { error: 'Enhance with AI requires GRAMMAR_KEY_GROQ to be set as a Worker secret.' },
-        503
-      );
-    }
+  // 1. Try Groq first for both Enhance and Fix Grammar (auto-selects active Groq model)
+  const groqKey = String(c.env?.GRAMMAR_KEY_GROQ || c.env?.GROQ_API_KEY || '').trim();
+  if (groqKey) {
     try {
-      const result = await callGroq(groqKey, instruction, text, 0.55);
-      if (!result) {
+      const result = await callGroq(groqKey, instruction, text, mode === 'enhance' ? 0.55 : 0.1);
+      if (result) {
+        return c.json({ result, mode, engine: 'groq' });
+      }
+      if (mode === 'enhance') {
         return c.json({ error: 'Groq returned an empty response. Please try again.' }, 502);
       }
-      return c.json({ result, mode: 'enhance', engine: 'groq' });
     } catch (err) {
-      return c.json({ error: `Groq error: ${err?.message || 'Please try again.'}` }, 502);
+      if (mode === 'enhance') {
+        return c.json({ error: `Groq error: ${err?.message || 'Please try again.'}` }, 502);
+      }
+      console.warn('[Groq grammar fallback]', err?.message || err);
     }
+  } else if (mode === 'enhance') {
+    return c.json(
+      { error: 'Enhance with AI requires GRAMMAR_KEY_GROQ to be set as a Worker secret.' },
+      503
+    );
   }
 
   // 2. Try Gemini if GRAMMAR_KEY is set
