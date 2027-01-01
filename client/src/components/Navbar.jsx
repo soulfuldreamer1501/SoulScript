@@ -95,7 +95,7 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-line/80 bg-paper/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 lg:gap-6 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-[1520px] items-center justify-between gap-3 xl:gap-5 px-4 sm:px-6">
         {/* Brand */}
         <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shadow-sm transition-transform group-hover:-rotate-3">
@@ -107,7 +107,7 @@ export default function Navbar() {
         </Link>
 
         {/* Desktop Nav Links */}
-        <nav className="hidden lg:flex items-center gap-5 shrink-0">
+        <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 shrink-0 whitespace-nowrap">
           <NavLink to="/" end className={navLinkClass}>
             Home
           </NavLink>
@@ -128,7 +128,7 @@ export default function Navbar() {
               <NavLink to="/dashboard" className={navLinkClass}>
                 Dashboard
               </NavLink>
-              <NavLink to="/bookmarks" className={navLinkClass}>
+              <NavLink to="/bookmarks" className={({ isActive }) => `hidden 2xl:inline ${navLinkClass({ isActive })}`}>
                 Bookmarks
               </NavLink>
             </>
@@ -136,7 +136,7 @@ export default function Navbar() {
         </nav>
 
         {/* Search Input (Desktop) with live username & story suggestions */}
-        <div ref={searchRef} className="hidden md:block flex-1 min-w-[220px] max-w-sm lg:max-w-md relative">
+        <div ref={searchRef} className="hidden md:block flex-1 min-w-[260px] lg:min-w-[290px] max-w-md xl:max-w-lg relative">
           <form onSubmit={handleSearch} className="relative">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted pointer-events-none" />
             <input
@@ -250,7 +250,7 @@ export default function Navbar() {
                 aria-expanded={menuOpen}
               >
                 <Avatar user={user} size="sm" />
-                <span className="hidden xl:inline text-sm font-medium text-ink max-w-[110px] truncate">
+                <span className="hidden 2xl:inline text-sm font-medium text-ink max-w-[110px] truncate">
                   {user.displayName}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 text-muted" />
