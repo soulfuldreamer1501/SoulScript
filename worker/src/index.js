@@ -848,29 +848,73 @@ async function fixGrammarWithLanguageTool(text) {
   return corrected;
 }
 
-// Free blazing-fast LLM via Groq (Llama 3.3 70B) when GROQ_API_KEY is set
+// Auto-select an active Groq chat model for this API key (resilient to model deprecations)
 async function callGroq(apiKey, systemInstruction, userText, temperature = 0.2) {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      temperature,
-      messages: [
-        { role: 'system', content: systemInstruction },
-        { role: 'user', content: userText },
-      ],
-    }),
-  });
-  if (!res.ok) {
+  const preferred = [
+    'llama-3.3-70b-versatile',
+    'openai/gpt-oss-120b',
+    'llama-3.1-8b-instant',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+    'openai/gpt-oss-20b',
+    'qwen/qwen3-32b',
+    'gemma2-9b-it',
+  ];
+
+  const tryModel = (model) =>
+    fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userText },
+        ],
+      }),
+    });
+
+  let lastErr = null;
+  for (const model of preferred) {
+    const res = await tryModel(model);
+    if (res.ok) {
+      const data = await res.json();
+      return data?.choices?.[0]?.message?.content?.trim() || '';
+    }
     const errBody = await res.json().catch(() => null);
-    throw new Error(errBody?.error?.message || `Groq HTTP ${res.status}`);
+    lastErr = errBody?.error?.message || `Groq HTTP ${res.status}`;
+    // Only continue trying other models if this model is unavailable/missing/decommissioned
+    if (res.status !== 404 && res.status !== 400) {
+      throw new Error(lastErr);
+    }
   }
-  const data = await res.json();
-  return data?.choices?.[0]?.message?.content?.trim() || '';
+
+  // Fallback: dynamically query Groq /models for whatever chat model is active on this key
+  const listRes = await fetch('https://api.groq.com/openai/v1/models', {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (listRes.ok) {
+    const listData = await listRes.json();
+    const skip = /whisper|tts|playai|guard|safeguard|embed|rerank|orpheus|compound/i;
+    const dynamicModels = (listData?.data || [])
+      .map((m) => String(m?.id || ''))
+      .filter((id) => id && !skip.test(id) && !preferred.includes(id));
+
+    for (const model of dynamicModels.slice(0, 6)) {
+      const res = await tryModel(model);
+      if (res.ok) {
+        const data = await res.json();
+        return data?.choices?.[0]?.message?.content?.trim() || '';
+      }
+      const errBody = await res.json().catch(() => null);
+      lastErr = errBody?.error?.message || `Groq HTTP ${res.status}`;
+    }
+  }
+
+  throw new Error(lastErr || 'No available Groq model found for your API key.');
 }
 
 // Dynamically pick a Gemini model on the key that actually supports generateContent
