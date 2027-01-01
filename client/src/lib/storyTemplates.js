@@ -264,6 +264,20 @@ export const FONT_SIZE_PRESETS = [
   { id: 'xl', label: 'XL', px: 26 },
 ];
 
+export const FONT_SIZE_OPTIONS = [12, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30, 32, 36, 40, 44, 48];
+
+export function resolveFontSizePx(value, fallback = 19) {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 10 && value <= 72) {
+    return value;
+  }
+  const asNum = Number(value);
+  if (Number.isFinite(asNum) && asNum >= 10 && asNum <= 72) {
+    return asNum;
+  }
+  const preset = FONT_SIZE_PRESETS.find((p) => p.id === value);
+  return preset ? preset.px : fallback;
+}
+
 export const PAGE_SHAPES = [
   {
     id: 'rect',

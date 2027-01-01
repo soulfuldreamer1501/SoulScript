@@ -32,11 +32,12 @@ import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
 import {
   STORY_TEMPLATES,
   STORY_FONTS,
-  FONT_SIZE_PRESETS,
+  FONT_SIZE_OPTIONS,
   PAGE_SHAPES,
   getTemplateById,
   getFontById,
   getShapeById,
+  resolveFontSizePx,
   saveStoryStyle,
   getStoryStyle,
 } from '../lib/storyTemplates';
@@ -72,7 +73,7 @@ export default function StoryEditorPage() {
   // Page Template & Font state
   const [selectedTemplateId, setSelectedTemplateId] = useState('default');
   const [selectedFontId, setSelectedFontId] = useState('source-serif');
-  const [selectedFontSizeId, setSelectedFontSizeId] = useState('md');
+  const [selectedFontSizePx, setSelectedFontSizePx] = useState(19);
   const [selectedShapeId, setSelectedShapeId] = useState('rect');
   const [showStylePicker, setShowStylePicker] = useState(true);
 
@@ -117,7 +118,7 @@ export default function StoryEditorPage() {
           if (savedStyle) {
             setSelectedTemplateId(savedStyle.templateId || 'default');
             setSelectedFontId(savedStyle.fontId || 'source-serif');
-            setSelectedFontSizeId(savedStyle.fontSizeId || 'md');
+            setSelectedFontSizePx(resolveFontSizePx(savedStyle.fontSizeId, 19));
             setSelectedShapeId(savedStyle.shapeId || 'rect');
           }
         }
@@ -236,7 +237,7 @@ export default function StoryEditorPage() {
       saveStoryStyle([res.story.id, res.story.slug], {
         templateId: selectedTemplateId,
         fontId: selectedFontId,
-        fontSizeId: selectedFontSizeId,
+        fontSizeId: selectedFontSizePx,
         shapeId: selectedShapeId,
       });
       showToast(
@@ -342,8 +343,7 @@ export default function StoryEditorPage() {
   const selectedCategoryName = categories.find((c) => c.slug === categorySlug)?.name || categorySlug;
   const activeTemplate = selectedTemplateId !== 'default' ? getTemplateById(selectedTemplateId) : null;
   const activeFont = getFontById(selectedFontId);
-  const activeFontSize =
-    FONT_SIZE_PRESETS.find((p) => p.id === selectedFontSizeId) || FONT_SIZE_PRESETS[1];
+  const activeFontSizePx = resolveFontSizePx(selectedFontSizePx, 19);
   const activeShape = getShapeById(selectedShapeId);
 
   return (
@@ -432,7 +432,7 @@ export default function StoryEditorPage() {
               }}
               template={activeTemplate}
               font={activeFont}
-              fontSizePx={activeFontSize.px}
+              fontSizePx={activeFontSizePx}
               shapeId={selectedShapeId}
               dropCap
             />
@@ -472,7 +472,7 @@ export default function StoryEditorPage() {
             )}
             <div
               className="story-prose text-ink/95"
-              style={{ fontFamily: activeFont.family, fontSize: `${activeFontSize.px}px` }}
+              style={{ fontFamily: activeFont.family, fontSize: `${activeFontSizePx}px` }}
             >
               {renderStoryParagraphs(content).length > 0 ? (
                 renderStoryParagraphs(content).map((p, idx) => (
@@ -820,25 +820,20 @@ export default function StoryEditorPage() {
 
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">
-                      Font Size ({activeFontSize.px}px)
+                      Size
                     </label>
-                    <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-paper p-1">
-                      {FONT_SIZE_PRESETS.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setSelectedFontSizeId(preset.id)}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                            selectedFontSizeId === preset.id
-                              ? 'bg-accent text-white shadow-sm'
-                              : 'text-ink hover:bg-elevated'
-                          }`}
-                          title={`${preset.px}px`}
-                        >
-                          {preset.label}
-                        </button>
+                    <select
+                      value={activeFontSizePx}
+                      onChange={(e) => setSelectedFontSizePx(Number(e.target.value))}
+                      className="rounded-xl border border-line bg-paper px-3 py-2.5 text-sm font-medium text-ink focus:border-accent focus:outline-none min-w-[88px]"
+                      aria-label="Font size"
+                    >
+                      {FONT_SIZE_OPTIONS.map((px) => (
+                        <option key={px} value={px}>
+                          {px}px
+                        </option>
                       ))}
-                    </div>
+                    </select>
                   </div>
 
                   {activeTemplate && (
@@ -904,7 +899,7 @@ export default function StoryEditorPage() {
               onTouchEnd={syncSelection}
               rows={18}
               placeholder="Once upon a quiet evening…&#10;&#10;Press Enter twice to start a new paragraph."
-              style={{ fontFamily: activeFont.family, fontSize: `${activeFontSize.px}px` }}
+              style={{ fontFamily: activeFont.family, fontSize: `${activeFontSizePx}px` }}
               className={`w-full bg-transparent leading-[1.88] focus:outline-none resize-y min-h-[380px] ${
                 activeTemplate
                   ? activeTemplate.isDark

@@ -23,12 +23,13 @@ import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
 import {
   STORY_TEMPLATES,
   STORY_FONTS,
-  FONT_SIZE_PRESETS,
+  FONT_SIZE_OPTIONS,
   PAGE_SHAPES,
   DEFAULT_SAMPLE_STORY,
   getTemplateById,
   getFontById,
   getShapeById,
+  resolveFontSizePx,
 } from '../lib/storyTemplates';
 
 const PREFS_KEY = 'soulscript_template_prefs_v1';
@@ -68,7 +69,7 @@ export default function TemplatesPage() {
   // Styling Controls
   const [templateId, setTemplateId] = useState(saved?.templateId || 'ancient-page');
   const [fontId, setFontId] = useState(saved?.fontId || 'eb-garamond');
-  const [fontSizeId, setFontSizeId] = useState(saved?.fontSizeId || 'md');
+  const [fontSizeId, setFontSizeId] = useState(() => resolveFontSizePx(saved?.fontSizeId, 19));
   const [shapeId, setShapeId] = useState(saved?.shapeId || 'rect');
   const [textAlign, setTextAlign] = useState(saved?.textAlign || 'left');
   const [dropCap, setDropCap] = useState(saved?.dropCap ?? true);
@@ -146,8 +147,7 @@ export default function TemplatesPage() {
 
   const template = getTemplateById(templateId);
   const font = getFontById(fontId);
-  const fontSizePreset =
-    FONT_SIZE_PRESETS.find((p) => p.id === fontSizeId) || FONT_SIZE_PRESETS[1];
+  const fontSizePx = resolveFontSizePx(fontSizeId, 19);
 
   const activeStory = useMemo(() => {
     if (sourceMode === 'custom') {
@@ -473,24 +473,20 @@ export default function TemplatesPage() {
 
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">
-                    Font Size ({fontSizePreset.px}px)
+                    Font Size
                   </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {FONT_SIZE_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setFontSizeId(preset.id)}
-                        className={`rounded-xl border py-2 text-xs font-semibold transition-all ${
-                          fontSizeId === preset.id
-                            ? 'border-accent bg-accent text-white'
-                            : 'border-line bg-paper text-ink hover:border-accent'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
+                  <select
+                    value={fontSizePx}
+                    onChange={(e) => setFontSizeId(Number(e.target.value))}
+                    className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-sm font-medium text-ink focus:border-accent focus:outline-none"
+                    aria-label="Font size"
+                  >
+                    {FONT_SIZE_OPTIONS.map((px) => (
+                      <option key={px} value={px}>
+                        {px}px
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
 
                 <div>
@@ -600,7 +596,7 @@ export default function TemplatesPage() {
             story={activeStory}
             template={template}
             font={font}
-            fontSizePx={fontSizePreset.px}
+            fontSizePx={fontSizePx}
             lineHeight={lineHeight}
             textAlign={textAlign}
             dropCap={dropCap}
@@ -695,7 +691,7 @@ export default function TemplatesPage() {
               story={activeStory}
               template={template}
               font={font}
-              fontSizePx={Math.min(28, fontSizePreset.px + 2)}
+              fontSizePx={Math.min(52, fontSizePx + 2)}
               lineHeight={lineHeight}
               textAlign={textAlign}
               dropCap={dropCap}

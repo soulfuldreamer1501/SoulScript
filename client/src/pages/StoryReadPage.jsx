@@ -24,7 +24,7 @@ import VoiceNotePlayer from '../components/VoiceNotePlayer';
 import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
 import { PageLoader } from '../components/LoadingSkeleton';
 import { formatCount, formatDate, renderStoryParagraphs } from '../lib/utils';
-import { FONT_SIZE_PRESETS, getFontById, getStoryStyle, getTemplateById } from '../lib/storyTemplates';
+import { getFontById, getStoryStyle, getTemplateById, resolveFontSizePx } from '../lib/storyTemplates';
 
 export default function StoryReadPage() {
   const { slug } = useParams();
@@ -163,8 +163,7 @@ export default function StoryReadPage() {
       ? getTemplateById(savedStyle.templateId)
       : null;
   const storyFont = getFontById(savedStyle?.fontId || storyTemplate?.recommendedFont || 'source-serif');
-  const storyFontSize =
-    FONT_SIZE_PRESETS.find((p) => p.id === savedStyle?.fontSizeId) || FONT_SIZE_PRESETS[1];
+  const storyFontSizePx = resolveFontSizePx(savedStyle?.fontSizeId, 19);
 
   return (
     <article className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
@@ -351,7 +350,7 @@ export default function StoryReadPage() {
             story={story}
             template={storyTemplate}
             font={storyFont}
-            fontSizePx={storyFontSize.px}
+            fontSizePx={storyFontSizePx}
             shapeId={savedStyle?.shapeId || 'rect'}
             dropCap
           />
@@ -373,7 +372,7 @@ export default function StoryReadPage() {
             className="story-prose text-ink/95 max-w-[68ch] mx-auto"
             style={
               savedStyle
-                ? { fontFamily: storyFont.family, fontSize: `${storyFontSize.px}px` }
+                ? { fontFamily: storyFont.family, fontSize: `${storyFontSizePx}px` }
                 : undefined
             }
           >
