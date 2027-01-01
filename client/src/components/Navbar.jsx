@@ -117,6 +117,9 @@ export default function Navbar() {
           <NavLink to="/categories" className={navLinkClass}>
             Categories
           </NavLink>
+          <NavLink to="/templates" className={navLinkClass}>
+            Templates
+          </NavLink>
           <NavLink to="/community" className={navLinkClass}>
             Community
           </NavLink>
@@ -350,6 +353,7 @@ export default function Navbar() {
               { to: '/', label: 'Home' },
               { to: '/explore', label: 'Explore' },
               { to: '/categories', label: 'Categories' },
+              { to: '/templates', label: 'Templates' },
               { to: '/community', label: 'Community' },
               { to: '/write', label: 'Write a Story' },
               ...(isAuthenticated

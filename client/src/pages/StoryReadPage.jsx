@@ -11,6 +11,7 @@ import {
   Trash2,
   Eye,
   MessageCircle,
+  Palette,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -279,6 +280,14 @@ export default function StoryReadPage() {
             </a>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              to={`/templates?story=${encodeURIComponent(story.slug)}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent transition-colors"
+              title="Read this story on an artistic template"
+            >
+              <Palette className="h-4 w-4 text-accent" />
+              <span className="hidden sm:inline">Templates</span>
+            </Link>
             <button
               onClick={handleBookmark}
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
