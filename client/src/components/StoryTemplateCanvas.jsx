@@ -1,6 +1,7 @@
 import React from 'react';
 import { formatDate, renderStoryParagraphs } from '../lib/utils';
 import { getShapeById } from '../lib/storyTemplates';
+import Avatar from './Avatar';
 
 /**
  * Decorative corner & ambient SVG artwork tailored to each template.
@@ -140,10 +141,10 @@ function TemplateOrnaments({ template }) {
           <path d="M148 78c9-7 19 1 14 11-3 6-13 10-20 11-2-7-1-17 6-22Z" fill="#e9a0b4" />
           <path d="M74 62c7-5 15 1 11 9-2 5-10 8-16 9-1-6-1-14 5-18Z" fill="#f4c5d2" />
         </svg>
-        {/* Minimal vermilion hanko stamp bottom-right */}
+        {/* Minimal vermilion hanko stamp bottom-left */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-6 right-7 hidden sm:flex h-9 w-9 items-center justify-center rounded-sm border-2 border-[#b84a62]/70 text-[#b84a62]/80 font-display text-xs font-bold"
+          className="pointer-events-none absolute bottom-6 left-7 hidden sm:flex h-9 w-9 items-center justify-center rounded-sm border-2 border-[#b84a62]/70 text-[#b84a62]/80 font-display text-xs font-bold"
         >
           詩
         </div>
@@ -380,14 +381,29 @@ export default function StoryTemplateCanvas({
           )}
         </div>
 
-        {/* Footer Signature */}
+        {/* Footer Signature with Writer Profile Pic & Italic Name at Bottom-Right */}
         <footer
-          className={`mt-12 pt-5 border-t ${template.dividerClass} flex flex-wrap items-center justify-between gap-3 text-[11px] font-sans ${template.mutedTextClass}`}
+          className={`mt-12 pt-5 border-t ${template.dividerClass} flex flex-wrap items-center justify-between gap-4`}
         >
-          <span className="tracking-[0.14em] uppercase">
-            {template.name} · {font.name}
-          </span>
-          <span className="italic opacity-80">SoulScript</span>
+          <div className={`text-[10px] font-sans uppercase tracking-[0.14em] ${template.mutedTextClass}`}>
+            <span>{template.name}</span>
+            <span className="mx-1.5 opacity-50">·</span>
+            <span>{font.name}</span>
+          </div>
+
+          <div className="ml-auto flex items-center gap-2.5">
+            <Avatar
+              user={story?.author || { displayName: 'Anonymous' }}
+              size="sm"
+              className="ring-1 ring-current/25 shadow-sm"
+            />
+            <span
+              className="italic text-base sm:text-lg tracking-wide opacity-90"
+              style={{ fontFamily: font.family }}
+            >
+              ~ {story?.author?.displayName || 'Anonymous'}
+            </span>
+          </div>
         </footer>
       </div>
     </article>
