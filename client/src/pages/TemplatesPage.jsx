@@ -18,6 +18,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
 import {
@@ -47,6 +48,7 @@ function loadPrefs() {
 export default function TemplatesPage() {
   const [searchParams] = useSearchParams();
   const initialSlug = searchParams.get('story');
+  const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
 
   const saved = useMemo(() => loadPrefs(), []);
@@ -601,6 +603,7 @@ export default function TemplatesPage() {
             textAlign={textAlign}
             dropCap={dropCap}
             shapeId={shapeId}
+            isGuestLocked={!isAuthenticated && sourceMode === 'story' && activeStory.id !== DEFAULT_SAMPLE_STORY.id}
           />
         </div>
       </section>
@@ -696,6 +699,7 @@ export default function TemplatesPage() {
               textAlign={textAlign}
               dropCap={dropCap}
               shapeId={shapeId}
+              isGuestLocked={!isAuthenticated && sourceMode === 'story' && activeStory.id !== DEFAULT_SAMPLE_STORY.id}
             />
           </div>
         </div>

@@ -22,8 +22,9 @@ import ShareModal from '../components/ShareModal';
 import CommentSection from '../components/CommentSection';
 import VoiceNotePlayer from '../components/VoiceNotePlayer';
 import StoryTemplateCanvas from '../components/StoryTemplateCanvas';
+import StoryReadLock from '../components/StoryReadLock';
 import { PageLoader } from '../components/LoadingSkeleton';
-import { formatCount, formatDate, renderStoryParagraphs } from '../lib/utils';
+import { formatCount, formatDate, getGuestStoryPreview, renderStoryParagraphs } from '../lib/utils';
 import { getFontById, getStoryStyle, getTemplateById, resolveFontSizePx } from '../lib/storyTemplates';
 
 export default function StoryReadPage() {
@@ -157,6 +158,9 @@ export default function StoryReadPage() {
 
   const isOwner = user?.id === story.author?.id;
   const paragraphs = renderStoryParagraphs(story.content);
+  const isGuestLocked = !isAuthenticated && story.status === 'published';
+  const guestPreview = isGuestLocked ? getGuestStoryPreview(story.content) : null;
+  const visibleParagraphs = guestPreview ? guestPreview.visibleParagraphs : paragraphs;
   const savedStyle = getStoryStyle(story);
   const storyTemplate =
     savedStyle?.templateId && savedStyle.templateId !== 'default'
@@ -352,6 +356,7 @@ export default function StoryReadPage() {
             font={storyFont}
             fontSizePx={storyFontSizePx}
             shapeId={savedStyle?.shapeId || 'rect'}
+            isGuestLocked={isGuestLocked}
             dropCap
           />
         </div>
@@ -376,12 +381,18 @@ export default function StoryReadPage() {
                 : undefined
             }
           >
-            {paragraphs.map((para, idx) => (
+            {visibleParagraphs.map((para, idx) => (
               <p key={idx} className="whitespace-pre-line">
                 {para}
               </p>
             ))}
           </div>
+
+          {guestPreview?.isLocked && (
+            <div className="max-w-[68ch] mx-auto">
+              <StoryReadLock teaserText={guestPreview.teaserBlurText} />
+            </div>
+          )}
         </div>
       )}
 

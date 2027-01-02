@@ -1,7 +1,8 @@
 import React from 'react';
-import { formatDate, renderStoryParagraphs } from '../lib/utils';
+import { formatDate, getGuestStoryPreview, renderStoryParagraphs } from '../lib/utils';
 import { getShapeById } from '../lib/storyTemplates';
 import Avatar from './Avatar';
+import StoryReadLock from './StoryReadLock';
 
 /**
  * Decorative corner & ambient SVG artwork tailored to each template.
@@ -240,9 +241,12 @@ export default function StoryTemplateCanvas({
   dropCap = true,
   shapeId = 'rect',
   compact = false,
+  isGuestLocked = false,
   className = '',
 }) {
-  const paragraphs = renderStoryParagraphs(story?.content || '');
+  const fullParagraphs = renderStoryParagraphs(story?.content || '');
+  const guestPreview = isGuestLocked ? getGuestStoryPreview(story?.content || '') : null;
+  const paragraphs = guestPreview ? guestPreview.visibleParagraphs : fullParagraphs;
   const effectiveLineHeight = +(lineHeight * (font?.lineHeightBoost || 1)).toFixed(2);
   const alignClass =
     textAlign === 'center' ? 'text-center' : textAlign === 'justify' ? 'text-justify' : 'text-left';
@@ -380,6 +384,13 @@ export default function StoryTemplateCanvas({
             </p>
           )}
         </div>
+
+        {guestPreview?.isLocked && (
+          <StoryReadLock
+            teaserText={guestPreview.teaserBlurText}
+            isDarkSurface={template.isDark}
+          />
+        )}
 
         {/* Footer Signature with Writer Profile Pic & Italic Name at Bottom-Right */}
         <footer

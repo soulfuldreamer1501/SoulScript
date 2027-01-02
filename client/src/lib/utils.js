@@ -64,3 +64,50 @@ export function formatCount(num = 0) {
   if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   return String(num);
 }
+
+/**
+ * Computes a teaser preview for signed-out readers:
+ * - 3+ paragraphs: shows 1st and 2nd paragraphs in full, locks from 3rd paragraph.
+ * - 2 paragraphs: shows 1st paragraph in full, locks the 2nd paragraph.
+ * - 1 paragraph: shows ~45%-55% of its words as a teaser, locks the rest.
+ */
+export function getGuestStoryPreview(content = '') {
+  const paragraphs = renderStoryParagraphs(content);
+  if (paragraphs.length === 0) {
+    return { visibleParagraphs: [], teaserBlurText: '', isLocked: false };
+  }
+
+  if (paragraphs.length >= 3) {
+    return {
+      visibleParagraphs: paragraphs.slice(0, 2),
+      teaserBlurText: paragraphs.slice(2, 4).join('\n\n'),
+      isLocked: true,
+    };
+  }
+
+  if (paragraphs.length === 2) {
+    return {
+      visibleParagraphs: paragraphs.slice(0, 1),
+      teaserBlurText: paragraphs[1],
+      isLocked: true,
+    };
+  }
+
+  // Single paragraph: split by word count based on length
+  const words = paragraphs[0].split(/\s+/).filter(Boolean);
+  if (words.length <= 12) {
+    return {
+      visibleParagraphs: [paragraphs[0]],
+      teaserBlurText: '',
+      isLocked: true,
+    };
+  }
+
+  const ratio = paragraphs[0].length > 240 ? 0.45 : 0.55;
+  const splitIndex = Math.max(8, Math.floor(words.length * ratio));
+  return {
+    visibleParagraphs: [`${words.slice(0, splitIndex).join(' ')}…`],
+    teaserBlurText: words.slice(splitIndex).join(' '),
+    isLocked: true,
+  };
+}
